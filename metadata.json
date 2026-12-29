@@ -1,0 +1,6 @@
+{
+  "name": "SlotLab",
+  "description": "Slotcar telemetrie, H&B Bench snelheids- en RPM-calculator, autodatabase, baantests per spoor en baanspecifiek afsteladvies.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,220 @@
+{
+  "entities": {
+    "Car": {
+      "title": "Slotcar",
+      "description": "Opgeslagen slotcar met motor, overbrenging, banden, magneetkracht, float-afstelling en laatste H&B Bench meting.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "brand": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "motorRpm": { "type": "number" },
+        "podType": { "type": "string", "enum": ["Inline", "Sidewinder", "Anglewinder"] },
+        "pinionTeeth": { "type": "number" },
+        "gearTeeth": { "type": "number" },
+        "rearTireDiameterMm": { "type": "number" },
+        "rearTireWidthMm": { "type": "number" },
+        "rearTireCompound": { "type": "string", "maxLength": 60 },
+        "magnetDownforceG": { "type": "number" },
+        "weightGrams": { "type": "number" },
+        "bodyWeightGrams": { "type": "number" },
+        "chassisWeightGrams": { "type": "number" },
+        "ballastPlacement": {
+          "type": "string",
+          "enum": [
+            "Geen lood",
+            "Vooras / Neus",
+            "Voor-midden",
+            "Midden / Chassis",
+            "Zijkanten (L+R)",
+            "Achter de as",
+            "Rondom gebalanceerd",
+            "Custom"
+          ]
+        },
+        "chassisFloat": {
+          "type": "string",
+          "enum": [
+            "Vast (0 slagen)",
+            "Licht los (¼ slag)",
+            "Medium float (½ slag)",
+            "Volle float (1 slag)",
+            "Zeer los (>1 slag / tape)"
+          ]
+        },
+        "podFloat": {
+          "type": "string",
+          "enum": [
+            "Vast (0 slagen)",
+            "Licht los (¼ slag)",
+            "Medium float (½ slag)",
+            "Volle float (1 slag)",
+            "Alleen voorste schroeven",
+            "Getaped / Zwevend"
+          ]
+        },
+        "frontWheelsContact": {
+          "type": "string",
+          "enum": [
+            "Raken vol",
+            "Raken licht (tripod)",
+            "Raken niet (vrij)",
+            "Zero-grip / O-ringen",
+            "Onafhankelijke vooras"
+          ]
+        },
+        "benchRollerRpm": { "type": "number" },
+        "benchRollerDiameterMm": { "type": "number" },
+        "benchMotorRpm": { "type": "number" },
+        "benchSpeedKmh": { "type": "number" },
+        "benchIndexPct": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "brand",
+        "motorRpm",
+        "podType",
+        "pinionTeeth",
+        "gearTeeth",
+        "rearTireDiameterMm",
+        "rearTireWidthMm",
+        "rearTireCompound",
+        "magnetDownforceG",
+        "weightGrams",
+        "ballastPlacement",
+        "chassisFloat",
+        "podFloat",
+        "frontWheelsContact",
+        "benchRollerRpm",
+        "benchRollerDiameterMm",
+        "benchMotorRpm",
+        "benchSpeedKmh",
+        "benchIndexPct",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Track": {
+      "title": "Baan",
+      "description": "Slotcar circuit met baantype, aantal sporen en eigenschappen voor afsteladvies en vergelijkingen.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "trackType": {
+          "type": "string",
+          "enum": ["Ninco", "Carrera", "Hout", "Scaleauto", "Policar", "Scalextric Sport", "Overig"]
+        },
+        "laneCount": { "type": "number", "enum": [2, 4, 6, 8] },
+        "lengthMeters": { "type": "number" },
+        "voltage": { "type": "number" },
+        "gripLevel": {
+          "type": "string",
+          "enum": ["Laag / Stoffig", "Gemiddeld", "Hoog / Rubberlaag", "Zeer hoog"]
+        },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "trackType",
+        "laneCount",
+        "lengthMeters",
+        "voltage",
+        "gripLevel",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TestSession": {
+      "title": "Testsessie",
+      "description": "Rondetijden per spoor voor een specifieke auto op een specifieke baan inclusief setup-snapshot.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "carId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "carName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "carBrand": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "trackId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "trackName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "trackType": {
+          "type": "string",
+          "enum": ["Ninco", "Carrera", "Hout", "Scaleauto", "Policar", "Scalextric Sport", "Overig"]
+        },
+        "laneCount": { "type": "number", "enum": [2, 4, 6, 8] },
+        "sessionLabel": { "type": "string", "maxLength": 80 },
+        "testedAt": { "type": "string", "minLength": 4, "maxLength": 30 },
+        "lanes": { "type": "array" },
+        "bestLapSec": { "type": "number" },
+        "avgLapSec": { "type": "number" },
+        "bestLane": { "type": "number" },
+        "laneSpreadSec": { "type": "number" },
+        "totalDeslots": { "type": "number" },
+        "setupSnapshot": { "type": "object" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "carId",
+        "carName",
+        "carBrand",
+        "trackId",
+        "trackName",
+        "trackType",
+        "laneCount",
+        "sessionLabel",
+        "testedAt",
+        "lanes",
+        "bestLapSec",
+        "avgLapSec",
+        "bestLane",
+        "laneSpreadSec",
+        "totalDeslots",
+        "setupSnapshot",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserPrefs": {
+      "title": "Gebruikersvoorkeuren",
+      "description": "Persoonlijke instellingen voor de H&B Bench roller diameter en eenmalige voorbeelddata-vlag.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "defaultRollerDiameterMm": { "type": "number" },
+        "demoSeeded": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "defaultRollerDiameterMm", "demoSeeded", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/cars/{carId}": {
+      "schema": { "$ref": "#/entities/Car" },
+      "description": "Privé slotcar-database van de ingelogde gebruiker."
+    },
+    "/tracks/{trackId}": {
+      "schema": { "$ref": "#/entities/Track" },
+      "description": "Privé banendatabase van de ingelogde gebruiker."
+    },
+    "/testSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/TestSession" },
+      "description": "Privé testsessies met rondetijden per spoor en setup-snapshot."
+    },
+    "/users/{userId}/meta/prefs": {
+      "schema": { "$ref": "#/entities/UserPrefs" },
+      "description": "Persoonlijke instellingen per gebruiker."
+    }
+  }
+}

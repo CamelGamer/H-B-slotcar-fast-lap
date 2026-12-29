@@ -1,0 +1,329 @@
+import { useState } from 'react';
+import { ArrowRight, Database, Gauge, Layers, Plus, Trophy } from 'lucide-react';
+import type { AppSection, Car, TestSession, Track } from '../types';
+import { avgSpeedKmhFromLap, formatLapTime, formatNum } from '../utils/calculations';
+
+interface OverviewSectionProps {
+  cars: Car[];
+  tracks: Track[];
+  sessions: TestSession[];
+  demoSeeded: boolean;
+  onSeedDemo: () => Promise<void>;
+  onNavigate: (section: AppSection) => void;
+  onOpenNewCar: () => void;
+  onOpenNewTrack: () => void;
+  onOpenNewTest: () => void;
+}
+
+const TRACK_IMG = '/src/assets/images/slotcar_track_curves_1798470944843.jpg';
+
+export function OverviewSection({
+  cars,
+  tracks,
+  sessions,
+  demoSeeded,
+  onSeedDemo,
+  onNavigate,
+  onOpenNewCar,
+  onOpenNewTrack,
+  onOpenNewTest,
+}: OverviewSectionProps) {
+  const [seeding, setSeeding] = useState(false);
+  const [imgFailed, setImgFailed] = useState(false);
+
+  const measuredCars = cars.filter((c) => c.benchRollerRpm > 0 && c.benchIndexPct > 0);
+  const avgIndex =
+    measuredCars.length > 0
+      ? measuredCars.reduce((s, c) => s + c.benchIndexPct, 0) / measuredCars.length
+      : 0;
+
+  const fastestSession =
+    sessions.length > 0
+      ? [...sessions].sort((a, b) => a.bestLapSec - b.bestLapSec)[0]
+      : null;
+
+  const handleSeed = async () => {
+    setSeeding(true);
+    try {
+      await onSeedDemo();
+    } finally {
+      setSeeding(false);
+    }
+  };
+
+  const isEmpty = cars.length === 0 && tracks.length === 0 && sessions.length === 0;
+
+  return (
+    <div className="space-y-8">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 border-b border-[#E4E7EC]">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-[#111827]">Pitwall Overzicht</h1>
+          <p className="text-sm text-[#4B5563] mt-1">
+            Overzicht van je slotcars, H&amp;B Bench index, circuits en laatste rondetijden.
+          </p>
+        </div>
+        <div className="flex items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenNewTest}
+            disabled={cars.length === 0 || tracks.length === 0}
+            className="inline-flex items-center gap-2 h-10 px-4 rounded-lg bg-[#C81E24] hover:bg-[#A6161C] text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+          >
+            <Plus className="w-4 h-4" />
+            Nieuwe test
+          </button>
+        </div>
+      </div>
+
+      {/* Empty State Onboarding */}
+      {isEmpty && (
+        <section className="bg-white border border-[#E4E7EC] rounded-2xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-stretch">
+          <div className="lg:col-span-7 p-8 sm:p-10 flex flex-col justify-between gap-6">
+            <div>
+              <p className="text-xs font-medium text-[#6B7280] mb-2">Aan de slag</p>
+              <h2 className="text-2xl font-bold text-[#111827] mb-3">
+                Je garage is nog leeg
+              </h2>
+              <p className="text-sm text-[#4B5563] leading-relaxed max-w-xl">
+                Voeg je eerste slotcar en baan toe om rondetijden per spoor te meten en direct
+                setup-advies te krijgen — of laad een kleine voorbeeldset (3 auto’s, 2 banen en 3
+                tests op Catalunya) om alle grafieken en vergelijkingen direct te bekijken.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={onOpenNewCar}
+                className="inline-flex items-center gap-2 h-10 px-4 rounded-lg bg-[#C81E24] hover:bg-[#A6161C] text-white text-sm font-semibold transition-colors cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                Eerste auto toevoegen
+              </button>
+              <button
+                type="button"
+                onClick={onOpenNewTrack}
+                className="inline-flex items-center gap-2 h-10 px-4 rounded-lg border border-[#D0D5DD] bg-white hover:bg-[#F9FAFB] text-[#111827] text-sm font-medium transition-colors cursor-pointer"
+              >
+                Baan aanmaken
+              </button>
+              {!demoSeeded && (
+                <button
+                  type="button"
+                  onClick={handleSeed}
+                  disabled={seeding}
+                  className="inline-flex items-center gap-2 h-10 px-4 rounded-lg border border-[#D0D5DD] bg-[#F9FAFB] hover:bg-[#F3F4F6] text-[#111827] text-sm font-medium transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  <Database className="w-4 h-4 text-[#4B5563]" />
+                  {seeding ? 'Laden...' : 'Voorbeelddata laden'}
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="lg:col-span-5 relative min-h-[220px] bg-[#E5E7EB]">
+            {!imgFailed ? (
+              <img
+                src={TRACK_IMG}
+                alt="4-spoors slotcar bocht"
+                referrerPolicy="no-referrer"
+                onError={() => setImgFailed(true)}
+                className="w-full h-full object-cover lg:h-full"
+              />
+            ) : (
+              <div className="w-full h-full bg-[#1F2937] flex items-center justify-center text-white/80">
+                <Layers className="w-10 h-10" />
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* KPI Row */}
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
+        <div className="bg-white border border-[#E4E7EC] rounded-xl p-5">
+          <p className="text-xs text-[#6B7280] mb-1">Auto’s in garage</p>
+          <p className="text-2xl font-bold font-mono tabular-nums text-[#111827]">{cars.length}</p>
+          <p className="text-xs text-[#6B7280] mt-1">
+            {measuredCars.length} met H&amp;B meting
+          </p>
+        </div>
+
+        <div className="bg-white border border-[#E4E7EC] rounded-xl p-5">
+          <p className="text-xs text-[#6B7280] mb-1">Banen in database</p>
+          <p className="text-2xl font-bold font-mono tabular-nums text-[#111827]">{tracks.length}</p>
+          <p className="text-xs text-[#6B7280] mt-1">
+            {Array.from(new Set(tracks.map((t) => t.trackType))).slice(0, 2).join(', ') || '—'}
+          </p>
+        </div>
+
+        <div className="bg-white border border-[#E4E7EC] rounded-xl p-5">
+          <p className="text-xs text-[#6B7280] mb-1">Gem. H&amp;B Index</p>
+          <p className="text-2xl font-bold font-mono tabular-nums text-[#111827]">
+            {measuredCars.length > 0 ? `${formatNum(avgIndex, 1)}%` : '—'}
+          </p>
+          <p className="text-xs text-[#6B7280] mt-1">T.o.v. fabrieks-RPM</p>
+        </div>
+
+        <div className="bg-white border border-[#E4E7EC] rounded-xl p-5">
+          <p className="text-xs text-[#6B7280] mb-1">Snelste rondetijd</p>
+          <p className="text-2xl font-bold font-mono tabular-nums text-[#111827]">
+            {fastestSession ? formatLapTime(fastestSession.bestLapSec) : '—'}
+          </p>
+          <p className="text-xs text-[#6B7280] mt-1 truncate">
+            {fastestSession ? `${fastestSession.carName} · ${fastestSession.trackName}` : 'Nog geen tests'}
+          </p>
+        </div>
+      </section>
+
+      {/* Main Split: Recent Tests + Quick Actions */}
+      {!isEmpty && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Recent test runs */}
+          <section className="lg:col-span-8 bg-white border border-[#E4E7EC] rounded-xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-[#E4E7EC] flex items-center justify-between gap-4">
+              <h2 className="text-sm font-semibold text-[#111827]">Recente testsessies</h2>
+              <button
+                type="button"
+                onClick={() => onNavigate('tracks')}
+                className="text-xs font-medium text-[#C81E24] hover:text-[#A6161C] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              >
+                Alles bekijken <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            {sessions.length === 0 ? (
+              <div className="p-8 text-center">
+                <p className="text-sm text-[#4B5563] mb-4">
+                  Nog geen rondetijden vastgelegd. Start een eerste test om sporen en auto’s te
+                  vergelijken.
+                </p>
+                <button
+                  type="button"
+                  onClick={onOpenNewTest}
+                  disabled={cars.length === 0 || tracks.length === 0}
+                  className="inline-flex items-center gap-2 h-9 px-4 rounded-lg bg-[#C81E24] hover:bg-[#A6161C] text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-45"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Eerste test loggen
+                </button>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm border-collapse">
+                  <thead>
+                    <tr className="bg-[#F9FAFB] border-b border-[#E4E7EC] text-xs text-[#6B7280]">
+                      <th className="py-2.5 px-6 text-left font-medium">Auto</th>
+                      <th className="py-2.5 px-4 text-left font-medium">Baan</th>
+                      <th className="py-2.5 px-4 text-right font-medium">Beste tijd</th>
+                      <th className="py-2.5 px-4 text-right font-medium">Gemiddeld</th>
+                      <th className="py-2.5 px-4 text-right font-medium">Spoor</th>
+                      <th className="py-2.5 px-6 text-right font-medium">Datum</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {sessions.slice(0, 6).map((s) => {
+                      const track = tracks.find((t) => t.id === s.trackId);
+                      const avgSpeed = track ? avgSpeedKmhFromLap(track.lengthMeters, s.bestLapSec) : 0;
+                      return (
+                        <tr
+                          key={s.id}
+                          className="border-b border-[#E4E7EC] last:border-b-0 hover:bg-[#F9FAFB] transition-colors"
+                        >
+                          <td className="py-3 px-6">
+                            <div className="font-medium text-[#111827]">{s.carName}</div>
+                            <div className="text-xs text-[#6B7280]">
+                              {s.carBrand} · {s.setupSnapshot.podType}
+                            </div>
+                          </td>
+                          <td className="py-3 px-4">
+                            <div className="text-[#111827]">{s.trackName}</div>
+                            <div className="text-xs text-[#6B7280]">
+                              {s.trackType} · {s.laneCount} sporen
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-[#111827]">
+                            {formatLapTime(s.bestLapSec)}
+                            {avgSpeed > 0 && (
+                              <div className="text-[11px] font-normal text-[#6B7280]">
+                                {formatNum(avgSpeed, 1)} km/u
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono tabular-nums text-[#4B5563]">
+                            {formatLapTime(s.avgLapSec)}
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono tabular-nums text-[#4B5563]">
+                            {s.bestLane}
+                          </td>
+                          <td className="py-3 px-6 text-right font-mono tabular-nums text-xs text-[#6B7280] whitespace-nowrap">
+                            {s.testedAt}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          {/* Right rail: Quick links & track photo */}
+          <aside className="lg:col-span-4 space-y-6">
+            <div className="bg-white border border-[#E4E7EC] rounded-xl overflow-hidden">
+              <div className="relative h-36 bg-[#E5E7EB]">
+                {!imgFailed ? (
+                  <img
+                    src={TRACK_IMG}
+                    alt="Slotcar circuit"
+                    referrerPolicy="no-referrer"
+                    onError={() => setImgFailed(true)}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <div className="w-full h-full bg-[#1F2937] flex items-center justify-center text-white/80">
+                    <Trophy className="w-8 h-8" />
+                  </div>
+                )}
+                <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/25 to-transparent flex items-end p-4">
+                  <span className="text-white text-sm font-semibold">
+                    Spoorbalans &amp; Setup Advies
+                  </span>
+                </div>
+              </div>
+              <div className="p-5 space-y-3">
+                <p className="text-xs text-[#4B5563] leading-relaxed">
+                  Vergelijk rondetijden tussen sporen en ontdek welke motorpod, float-instelling en
+                  magneetkracht het snelste is op jouw baan.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('compare')}
+                  className="w-full inline-flex items-center justify-center gap-2 h-9 px-4 rounded-lg border border-[#D0D5DD] bg-white hover:bg-[#F9FAFB] text-[#111827] text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  Open vergelijkingen <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="bg-white border border-[#E4E7EC] rounded-xl p-5 space-y-3">
+              <div className="flex items-center gap-2">
+                <Gauge className="w-4 h-4 text-[#C81E24]" />
+                <h2 className="text-sm font-semibold text-[#111827]">H&amp;B Bench snelkoppeling</h2>
+              </div>
+              <p className="text-xs text-[#4B5563] leading-relaxed">
+                Meet op de 25 mm rollers en werk direct de echte motor-RPM en efficiëntie-index bij
+                in je autodatabase.
+              </p>
+              <button
+                type="button"
+                onClick={() => onNavigate('bench')}
+                className="w-full inline-flex items-center justify-center gap-2 h-9 px-4 rounded-lg border border-[#D0D5DD] bg-white hover:bg-[#F9FAFB] text-[#111827] text-xs font-semibold transition-colors cursor-pointer"
+              >
+                Open calculator <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </aside>
+        </div>
+      )}
+    </div>
+  );
+}

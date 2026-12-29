@@ -1,0 +1,327 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Shared hardened primitives ----
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(ownerId) {
+      return isSignedIn() && ownerId == request.auth.uid;
+    }
+
+    function isValidTrackType(t) {
+      return t in ['Ninco', 'Carrera', 'Hout', 'Scaleauto', 'Policar', 'Scalextric Sport', 'Overig'];
+    }
+
+    function isValidPodType(p) {
+      return p in ['Inline', 'Sidewinder', 'Anglewinder'];
+    }
+
+    function isValidBallast(b) {
+      return b in [
+        'Geen lood',
+        'Vooras / Neus',
+        'Voor-midden',
+        'Midden / Chassis',
+        'Zijkanten (L+R)',
+        'Achter de as',
+        'Rondom gebalanceerd',
+        'Custom'
+      ];
+    }
+
+    function isValidChassisFloat(f) {
+      return f in [
+        'Vast (0 slagen)',
+        'Licht los (¼ slag)',
+        'Medium float (½ slag)',
+        'Volle float (1 slag)',
+        'Zeer los (>1 slag / tape)'
+      ];
+    }
+
+    function isValidPodFloat(f) {
+      return f in [
+        'Vast (0 slagen)',
+        'Licht los (¼ slag)',
+        'Medium float (½ slag)',
+        'Volle float (1 slag)',
+        'Alleen voorste schroeven',
+        'Getaped / Zwevend'
+      ];
+    }
+
+    function isValidFrontWheels(w) {
+      return w in [
+        'Raken vol',
+        'Raken licht (tripod)',
+        'Raken niet (vrij)',
+        'Zero-grip / O-ringen',
+        'Onafhankelijke vooras'
+      ];
+    }
+
+    function isValidGripLevel(g) {
+      return g in ['Laag / Stoffig', 'Gemiddeld', 'Hoog / Rubberlaag', 'Zeer hoog'];
+    }
+
+    function isValidCar(data) {
+      let requiredKeys = [
+        'ownerId', 'name', 'brand', 'motorRpm', 'podType',
+        'pinionTeeth', 'gearTeeth', 'rearTireDiameterMm', 'rearTireWidthMm', 'rearTireCompound',
+        'magnetDownforceG', 'weightGrams', 'ballastPlacement', 'chassisFloat', 'podFloat',
+        'frontWheelsContact', 'benchRollerRpm', 'benchRollerDiameterMm', 'benchMotorRpm',
+        'benchSpeedKmh', 'benchIndexPct', 'notes', 'createdAt', 'updatedAt'
+      ];
+      let allowedKeys = [
+        'ownerId', 'name', 'brand', 'motorRpm', 'podType',
+        'pinionTeeth', 'gearTeeth', 'rearTireDiameterMm', 'rearTireWidthMm', 'rearTireCompound',
+        'magnetDownforceG', 'weightGrams', 'bodyWeightGrams', 'chassisWeightGrams',
+        'ballastPlacement', 'chassisFloat', 'podFloat',
+        'frontWheelsContact', 'benchRollerRpm', 'benchRollerDiameterMm', 'benchMotorRpm',
+        'benchSpeedKmh', 'benchIndexPct', 'notes', 'createdAt', 'updatedAt'
+      ];
+      return data.keys().hasAll(requiredKeys)
+        && data.keys().hasOnly(allowedKeys)
+        && data.ownerId is string && isValidId(data.ownerId) && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 50
+        && data.motorRpm is number && data.motorRpm >= 1000 && data.motorRpm <= 80000
+        && data.podType is string && isValidPodType(data.podType)
+        && data.pinionTeeth is number && data.pinionTeeth >= 5 && data.pinionTeeth <= 30
+        && data.gearTeeth is number && data.gearTeeth >= 15 && data.gearTeeth <= 60
+        && data.rearTireDiameterMm is number && data.rearTireDiameterMm >= 10 && data.rearTireDiameterMm <= 35
+        && data.rearTireWidthMm is number && data.rearTireWidthMm >= 4 && data.rearTireWidthMm <= 25
+        && data.rearTireCompound is string && data.rearTireCompound.size() <= 60
+        && data.magnetDownforceG is number && data.magnetDownforceG >= 0 && data.magnetDownforceG <= 1000
+        && data.weightGrams is number && data.weightGrams >= 0 && data.weightGrams <= 500
+        && (!('bodyWeightGrams' in data) || (data.bodyWeightGrams is number && data.bodyWeightGrams >= 0 && data.bodyWeightGrams <= 500))
+        && (!('chassisWeightGrams' in data) || (data.chassisWeightGrams is number && data.chassisWeightGrams >= 0 && data.chassisWeightGrams <= 500))
+        && data.ballastPlacement is string && isValidBallast(data.ballastPlacement)
+        && data.chassisFloat is string && isValidChassisFloat(data.chassisFloat)
+        && data.podFloat is string && isValidPodFloat(data.podFloat)
+        && data.frontWheelsContact is string && isValidFrontWheels(data.frontWheelsContact)
+        && data.benchRollerRpm is number && data.benchRollerRpm >= 0 && data.benchRollerRpm <= 40000
+        && data.benchRollerDiameterMm is number && data.benchRollerDiameterMm >= 5 && data.benchRollerDiameterMm <= 100
+        && data.benchMotorRpm is number && data.benchMotorRpm >= 0 && data.benchMotorRpm <= 100000
+        && data.benchSpeedKmh is number && data.benchSpeedKmh >= 0 && data.benchSpeedKmh <= 200
+        && data.benchIndexPct is number && data.benchIndexPct >= 0 && data.benchIndexPct <= 300
+        && data.notes is string && data.notes.size() <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTrack(data) {
+      let requiredKeys = [
+        'ownerId', 'name', 'trackType', 'laneCount', 'lengthMeters',
+        'voltage', 'gripLevel', 'notes', 'createdAt', 'updatedAt'
+      ];
+      return data.keys().hasAll(requiredKeys)
+        && data.keys().hasOnly(requiredKeys)
+        && data.ownerId is string && isValidId(data.ownerId) && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.trackType is string && isValidTrackType(data.trackType)
+        && data.laneCount is number && data.laneCount in [2, 4, 6, 8]
+        && data.lengthMeters is number && data.lengthMeters >= 0 && data.lengthMeters <= 200
+        && data.voltage is number && data.voltage >= 0 && data.voltage <= 30
+        && data.gripLevel is string && isValidGripLevel(data.gripLevel)
+        && data.notes is string && data.notes.size() <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSetupSnapshot(s) {
+      let allowedKeys = [
+        'podType', 'pinionTeeth', 'gearTeeth', 'rearTireDiameterMm', 'rearTireWidthMm',
+        'magnetDownforceG', 'ballastPlacement', 'chassisFloat', 'podFloat',
+        'frontWheelsContact', 'motorRpm', 'benchMotorRpm', 'benchIndexPct'
+      ];
+      return s is map
+        && s.keys().hasAll(allowedKeys)
+        && s.keys().hasOnly(allowedKeys)
+        && s.podType is string && isValidPodType(s.podType)
+        && s.pinionTeeth is number && s.pinionTeeth >= 5 && s.pinionTeeth <= 30
+        && s.gearTeeth is number && s.gearTeeth >= 15 && s.gearTeeth <= 60
+        && s.rearTireDiameterMm is number && s.rearTireDiameterMm >= 10 && s.rearTireDiameterMm <= 35
+        && s.rearTireWidthMm is number && s.rearTireWidthMm >= 4 && s.rearTireWidthMm <= 25
+        && s.magnetDownforceG is number && s.magnetDownforceG >= 0 && s.magnetDownforceG <= 1000
+        && s.ballastPlacement is string && isValidBallast(s.ballastPlacement)
+        && s.chassisFloat is string && isValidChassisFloat(s.chassisFloat)
+        && s.podFloat is string && isValidPodFloat(s.podFloat)
+        && s.frontWheelsContact is string && isValidFrontWheels(s.frontWheelsContact)
+        && s.motorRpm is number && s.motorRpm >= 1000 && s.motorRpm <= 80000
+        && s.benchMotorRpm is number && s.benchMotorRpm >= 0 && s.benchMotorRpm <= 100000
+        && s.benchIndexPct is number && s.benchIndexPct >= 0 && s.benchIndexPct <= 300;
+    }
+
+    function isValidTestSession(data) {
+      let requiredKeys = [
+        'ownerId', 'carId', 'carName', 'carBrand', 'trackId', 'trackName',
+        'trackType', 'laneCount', 'sessionLabel', 'testedAt', 'lanes',
+        'bestLapSec', 'avgLapSec', 'bestLane', 'laneSpreadSec', 'totalDeslots',
+        'setupSnapshot', 'notes', 'createdAt', 'updatedAt'
+      ];
+      return data.keys().hasAll(requiredKeys)
+        && data.keys().hasOnly(requiredKeys)
+        && data.ownerId is string && isValidId(data.ownerId) && data.ownerId == request.auth.uid
+        && data.carId is string && isValidId(data.carId)
+        && data.carName is string && data.carName.size() >= 1 && data.carName.size() <= 80
+        && data.carBrand is string && data.carBrand.size() >= 1 && data.carBrand.size() <= 50
+        && data.trackId is string && isValidId(data.trackId)
+        && data.trackName is string && data.trackName.size() >= 1 && data.trackName.size() <= 80
+        && data.trackType is string && isValidTrackType(data.trackType)
+        && data.laneCount is number && data.laneCount in [2, 4, 6, 8]
+        && data.sessionLabel is string && data.sessionLabel.size() <= 80
+        && data.testedAt is string && data.testedAt.size() >= 4 && data.testedAt.size() <= 30
+        && data.lanes is list && data.lanes.size() >= 1 && data.lanes.size() <= 8 && data.lanes[0] is map
+        && data.bestLapSec is number && data.bestLapSec >= 0.5 && data.bestLapSec <= 300
+        && data.avgLapSec is number && data.avgLapSec >= 0.5 && data.avgLapSec <= 300
+        && data.bestLane is number && data.bestLane >= 1 && data.bestLane <= 8
+        && data.laneSpreadSec is number && data.laneSpreadSec >= 0 && data.laneSpreadSec <= 300
+        && data.totalDeslots is number && data.totalDeslots >= 0 && data.totalDeslots <= 500
+        && isValidSetupSnapshot(data.setupSnapshot)
+        && data.notes is string && data.notes.size() <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPrefs(data, userId) {
+      let requiredKeys = ['ownerId', 'defaultRollerDiameterMm', 'demoSeeded', 'updatedAt'];
+      return data.keys().hasAll(requiredKeys)
+        && data.keys().hasOnly(requiredKeys)
+        && data.ownerId is string && isValidId(data.ownerId) && data.ownerId == userId
+        && data.defaultRollerDiameterMm is number && data.defaultRollerDiameterMm >= 5 && data.defaultRollerDiameterMm <= 100
+        && data.demoSeeded is bool
+        && data.updatedAt is timestamp;
+    }
+
+    // ---- Cars Collection ----
+    match /cars/{carId} {
+      allow get: if isSignedIn() && isValidId(carId) && isOwner(existing().ownerId);
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(carId)
+        && isValidCar(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(carId)
+        && isValidCar(incoming())
+        && isOwner(existing().ownerId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'brand', 'motorRpm', 'podType', 'pinionTeeth', 'gearTeeth',
+            'rearTireDiameterMm', 'rearTireWidthMm', 'rearTireCompound',
+            'magnetDownforceG', 'weightGrams', 'bodyWeightGrams', 'chassisWeightGrams',
+            'ballastPlacement', 'chassisFloat',
+            'podFloat', 'frontWheelsContact', 'benchRollerRpm', 'benchRollerDiameterMm',
+            'benchMotorRpm', 'benchSpeedKmh', 'benchIndexPct', 'notes', 'updatedAt'
+          ])
+        );
+      allow delete: if isVerified() && isValidId(carId) && isOwner(existing().ownerId);
+    }
+
+    // ---- Tracks Collection ----
+    match /tracks/{trackId} {
+      allow get: if isSignedIn() && isValidId(trackId) && isOwner(existing().ownerId);
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(trackId)
+        && isValidTrack(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(trackId)
+        && isValidTrack(incoming())
+        && isOwner(existing().ownerId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'trackType', 'laneCount', 'lengthMeters',
+            'voltage', 'gripLevel', 'notes', 'updatedAt'
+          ])
+        );
+      allow delete: if isVerified() && isValidId(trackId) && isOwner(existing().ownerId);
+    }
+
+    // ---- Test Sessions Collection ----
+    match /testSessions/{sessionId} {
+      allow get: if isSignedIn() && isValidId(sessionId) && isOwner(existing().ownerId);
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(sessionId)
+        && isValidTestSession(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && get(/databases/$(database)/documents/cars/$(incoming().carId)).data.ownerId == request.auth.uid
+        && get(/databases/$(database)/documents/tracks/$(incoming().trackId)).data.ownerId == request.auth.uid;
+      allow update: if isVerified()
+        && isValidId(sessionId)
+        && isValidTestSession(incoming())
+        && isOwner(existing().ownerId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().carId == existing().carId
+        && incoming().trackId == existing().trackId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'carName', 'carBrand', 'trackName', 'trackType', 'laneCount',
+            'sessionLabel', 'testedAt', 'lanes', 'bestLapSec', 'avgLapSec',
+            'bestLane', 'laneSpreadSec', 'totalDeslots', 'setupSnapshot',
+            'notes', 'updatedAt'
+          ])
+        );
+      allow delete: if isVerified() && isValidId(sessionId) && isOwner(existing().ownerId);
+    }
+
+    // ---- User Preferences ----
+    match /users/{userId}/meta/prefs {
+      allow get: if isSignedIn() && isValidId(userId) && userId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && isValidPrefs(incoming(), userId)
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && isValidPrefs(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'defaultRollerDiameterMm', 'demoSeeded', 'updatedAt'
+          ])
+        );
+      allow delete: if false;
+    }
+  }
+}

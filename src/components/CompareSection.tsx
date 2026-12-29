@@ -1,0 +1,605 @@
+import { useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, CheckCircle2, Info } from 'lucide-react';
+import type { Car, TestSession, Track } from '../types';
+import {
+  calculateBenchMetrics,
+  formatDelta,
+  formatLapTime,
+  formatNum,
+} from '../utils/calculations';
+import {
+  generateCarTrackAdvice,
+  groupSessionsBy,
+  TRACK_GUIDES,
+} from '../utils/setupAdvisor';
+
+interface CompareSectionProps {
+  cars: Car[];
+  tracks: Track[];
+  sessions: TestSession[];
+}
+
+export function CompareSection({ cars, tracks, sessions }: CompareSectionProps) {
+  const [selectedTrackId, setSelectedTrackId] = useState<string>(tracks[0]?.id ?? '');
+  const [carAId, setCarAId] = useState<string>(cars[0]?.id ?? '');
+  const [carBId, setCarBId] = useState<string>(cars[1]?.id ?? cars[0]?.id ?? '');
+  const [adviceCarId, setAdviceCarId] = useState<string>(cars[0]?.id ?? '');
+
+  useEffect(() => {
+    if (!selectedTrackId && tracks[0]?.id) setSelectedTrackId(tracks[0].id);
+  }, [tracks, selectedTrackId]);
+
+  useEffect(() => {
+    if (!carAId && cars[0]?.id) setCarAId(cars[0].id);
+    if (!carBId && cars[1]?.id) setCarBId(cars[1].id);
+    if (!adviceCarId && cars[0]?.id) setAdviceCarId(cars[0].id);
+  }, [cars, carAId, carBId, adviceCarId]);
+
+  const activeTrack = tracks.find((t) => t.id === selectedTrackId) ?? tracks[0] ?? null;
+  const trackSessions = useMemo(
+    () => (activeTrack ? sessions.filter((s) => s.trackId === activeTrack.id) : []),
+    [sessions, activeTrack]
+  );
+
+  // Leaderboard: best session per car on activeTrack
+  const leaderboard = useMemo(() => {
+    const sorted = [...trackSessions].sort((a, b) => a.bestLapSec - b.bestLapSec);
+    return sorted;
+  }, [trackSessions]);
+
+  // Lane Balance Stats across all sessions on activeTrack
+  const laneBalance = useMemo(() => {
+    if (!activeTrack) return [];
+    const buckets = new Map<number, { times: number[]; best: number; deslots: number }>();
+    for (let i = 1; i <= activeTrack.laneCount; i++) {
+      buckets.set(i, { times: [], best: Infinity, deslots: 0 });
+    }
+    for (const s of trackSessions) {
+      for (const l of s.lanes) {
+        const entry = buckets.get(l.lane);
+        if (!entry) continue;
+        entry.times.push(l.bestLapSec);
+        entry.best = Math.min(entry.best, l.bestLapSec);
+        entry.deslots += l.deslots;
+      }
+    }
+    return Array.from(buckets.entries())
+      .map(([lane, data]) => ({
+        lane,
+        count: data.times.length,
+        avg:
+          data.times.length > 0
+            ? data.times.reduce((sum, x) => sum + x, 0) / data.times.length
+            : 0,
+        best: Number.isFinite(data.best) ? data.best : 0,
+        deslots: data.deslots,
+      }))
+      .sort((a, b) => a.lane - b.lane);
+  }, [activeTrack, trackSessions]);
+
+  const fastestAvgLane = useMemo(() => {
+    const withData = laneBalance.filter((l) => l.avg > 0);
+    if (withData.length === 0) return 0;
+    return Math.min(...withData.map((l) => l.avg));
+  }, [laneBalance]);
+
+  const slowestAvgLane = useMemo(() => {
+    const withData = laneBalance.filter((l) => l.avg > 0);
+    if (withData.length === 0) return 0;
+    return Math.max(...withData.map((l) => l.avg));
+  }, [laneBalance]);
+
+  // Setup correlations
+  const podStats = useMemo(() => groupSessionsBy(trackSessions, 'podType'), [trackSessions]);
+  const floatStats = useMemo(() => groupSessionsBy(trackSessions, 'chassisFloat'), [trackSessions]);
+  const ballastStats = useMemo(
+    () => groupSessionsBy(trackSessions, 'ballastPlacement'),
+    [trackSessions]
+  );
+
+  // Head-to-Head latest best session per selected car on active track
+  const carA = cars.find((c) => c.id === carAId) ?? null;
+  const carB = cars.find((c) => c.id === carBId) ?? null;
+  const bestSessionA = useMemo(
+    () => leaderboard.find((s) => s.carId === carAId) ?? null,
+    [leaderboard, carAId]
+  );
+  const bestSessionB = useMemo(
+    () => leaderboard.find((s) => s.carId === carBId) ?? null,
+    [leaderboard, carBId]
+  );
+
+  // Track guide & advice
+  const adviceCar = cars.find((c) => c.id === adviceCarId) ?? cars[0] ?? null;
+  const trackGuide = activeTrack ? TRACK_GUIDES[activeTrack.trackType] : null;
+  const carAdvice = useMemo(() => {
+    if (!adviceCar || !activeTrack) return [];
+    return generateCarTrackAdvice(adviceCar, activeTrack, sessions);
+  }, [adviceCar, activeTrack, sessions]);
+
+  if (tracks.length === 0) {
+    return (
+      <div className="space-y-6">
+        <div className="pb-6 border-b border-[#E4E7EC]">
+          <h1 className="text-2xl font-bold tracking-tight text-[#111827]">Vergelijken &amp; Advies</h1>
+          <p className="text-sm text-[#4B5563] mt-1">
+            Maak eerst een baan aan en log een testsessie om sporen, auto’s en afstellingen te
+            vergelijken.
+          </p>
+        </div>
+        <div className="bg-white border border-[#E4E7EC] rounded-xl p-10 text-center text-sm text-[#4B5563]">
+          Er zijn nog geen banen beschikbaar om te analyseren.
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-8">
+      {/* Header + Track Picker */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 border-b border-[#E4E7EC]">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-[#111827]">
+            Vergelijken &amp; Afsteladvies
+          </h1>
+          <p className="text-sm text-[#4B5563] mt-1">
+            Ontdek spoorverschillen, vergelijk setups onderling en krijg gericht advies per
+            baantype.
+          </p>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <label htmlFor="compare-track" className="text-xs font-medium text-[#4B5563] whitespace-nowrap">
+            Analyseer baan:
+          </label>
+          <select
+            id="compare-track"
+            value={activeTrack?.id ?? ''}
+            onChange={(e) => setSelectedTrackId(e.target.value)}
+            className="h-10 rounded-lg border border-[#D0D5DD] bg-white px-3 text-sm text-[#111827]"
+          >
+            {tracks.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name} ({t.trackType} · {t.laneCount} sporen)
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {/* Track Leaderboard + Lane Balance Chart */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <section className="lg:col-span-7 bg-white border border-[#E4E7EC] rounded-xl overflow-hidden">
+          <div className="px-6 py-4 border-b border-[#E4E7EC]">
+            <h2 className="text-sm font-semibold text-[#111827]">
+              Ranglijst op {activeTrack?.name}
+            </h2>
+            <p className="text-xs text-[#6B7280] mt-0.5">
+              Gesorteerd op snelste rondetijd ({leaderboard.length} tests).
+            </p>
+          </div>
+          {leaderboard.length === 0 ? (
+            <div className="p-8 text-center text-sm text-[#4B5563]">
+              Nog geen testsessies op {activeTrack?.name}.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs border-collapse">
+                <thead>
+                  <tr className="bg-[#F9FAFB] border-b border-[#E4E7EC] text-[#6B7280]">
+                    <th className="py-2.5 px-4 text-left font-medium">#</th>
+                    <th className="py-2.5 px-3 text-left font-medium">Auto</th>
+                    <th className="py-2.5 px-3 text-left font-medium">Setup</th>
+                    <th className="py-2.5 px-3 text-right font-medium">Index</th>
+                    <th className="py-2.5 px-3 text-right font-medium">Beste</th>
+                    <th className="py-2.5 px-3 text-right font-medium">Verschil</th>
+                    <th className="py-2.5 px-4 text-right font-medium">Uit</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {leaderboard.map((s, idx) => {
+                    const gap = s.bestLapSec - leaderboard[0].bestLapSec;
+                    return (
+                      <tr
+                        key={s.id}
+                        className="border-b border-[#E4E7EC] last:border-b-0 hover:bg-[#F9FAFB]"
+                      >
+                        <td className="py-3 px-4 font-mono tabular-nums font-semibold text-[#4B5563]">
+                          {idx + 1}
+                        </td>
+                        <td className="py-3 px-3">
+                          <div className="font-semibold text-[#111827]">{s.carName}</div>
+                          <div className="text-[11px] text-[#6B7280]">{s.carBrand}</div>
+                        </td>
+                        <td className="py-3 px-3 text-[#4B5563]">
+                          <div>
+                            {s.setupSnapshot.podType} · {s.setupSnapshot.pinionTeeth}/
+                            {s.setupSnapshot.gearTeeth}
+                          </div>
+                          <div className="text-[11px] text-[#6B7280]">
+                            {s.setupSnapshot.magnetDownforceG} g · {s.setupSnapshot.chassisFloat}
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono tabular-nums text-[#4B5563]">
+                          {s.setupSnapshot.benchIndexPct > 0
+                            ? `${formatNum(s.setupSnapshot.benchIndexPct, 1)}%`
+                            : '—'}
+                        </td>
+                        <td
+                          className={`py-3 px-3 text-right font-mono tabular-nums font-bold ${
+                            idx === 0 ? 'text-[#15803D]' : 'text-[#111827]'
+                          }`}
+                        >
+                          {formatLapTime(s.bestLapSec)}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono tabular-nums text-[#6B7280]">
+                          {idx === 0 ? 'Leider' : formatDelta(gap)}
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono tabular-nums text-[#4B5563]">
+                          {s.totalDeslots}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+
+        {/* Lane Balance Visualization */}
+        <section className="lg:col-span-5 bg-white border border-[#E4E7EC] rounded-xl p-6 space-y-4">
+          <div>
+            <h2 className="text-sm font-semibold text-[#111827]">
+              Spoor-balans ({activeTrack?.laneCount} sporen)
+            </h2>
+            <p className="text-xs text-[#6B7280] mt-0.5">
+              Gemiddelde beste rondetijd per spoor op basis van alle tests op deze baan.
+            </p>
+          </div>
+
+          {fastestAvgLane === 0 ? (
+            <p className="text-xs text-[#6B7280] py-6 text-center">
+              Log een test om de spoorbalans te zien.
+            </p>
+          ) : (
+            <div className="space-y-3.5 pt-2">
+              {laneBalance.map((l) => {
+                const span = Math.max(0.05, slowestAvgLane - fastestAvgLane);
+                // Invert scale so fastest lane fills visually strongest or clearly shows shorter time bar
+                const ratio =
+                  l.avg > 0 ? 55 + ((l.avg - fastestAvgLane) / span) * 45 : 0;
+                const isFastest = l.avg > 0 && Math.abs(l.avg - fastestAvgLane) < 0.001;
+                return (
+                  <div key={l.lane} className="space-y-1">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-mono font-semibold text-[#111827]">
+                        Spoor {l.lane}
+                        <span className="font-sans font-normal text-[#6B7280] ml-2">
+                          ({l.count} {l.count === 1 ? 'run' : 'runs'} · {l.deslots} uit)
+                        </span>
+                      </span>
+                      <span className="font-mono tabular-nums font-semibold text-[#111827]">
+                        {l.avg > 0 ? formatLapTime(l.avg) : '—'}
+                        {l.avg > 0 && !isFastest && (
+                          <span className="text-[#6B7280] font-normal ml-1.5">
+                            ({formatDelta(l.avg - fastestAvgLane)})
+                          </span>
+                        )}
+                      </span>
+                    </div>
+                    <div className="h-2.5 bg-[#F3F4F6] rounded-full overflow-hidden">
+                      {l.avg > 0 && (
+                        <div
+                          className={`h-full rounded-full ${
+                            isFastest ? 'bg-[#15803D]' : 'bg-[#374151]'
+                          }`}
+                          style={{ width: `${Math.min(100, ratio)}%` }}
+                        />
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+
+              <p className="text-xs text-[#4B5563] pt-2 border-t border-[#E4E7EC]">
+                Verschil tussen snelste en traagste spoor:{' '}
+                <span className="font-mono tabular-nums font-semibold text-[#111827]">
+                  {formatDelta(slowestAvgLane - fastestAvgLane)}
+                </span>
+              </p>
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* Head-to-Head Car Comparison */}
+      {cars.length >= 2 && (
+        <section className="bg-white border border-[#E4E7EC] rounded-xl p-6 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#E4E7EC]">
+            <div>
+              <h2 className="text-sm font-semibold text-[#111827]">
+                Auto’s naast elkaar vergelijken
+              </h2>
+              <p className="text-xs text-[#6B7280] mt-0.5">
+                Vergelijk afstelling en rondetijden per spoor op {activeTrack?.name}.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Selecteer auto A"
+                value={carAId}
+                onChange={(e) => setCarAId(e.target.value)}
+                className="h-9 rounded-lg border border-[#D0D5DD] bg-white px-3 text-xs text-[#111827]"
+              >
+                {cars.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.brand} {c.name}
+                  </option>
+                ))}
+              </select>
+              <span className="text-xs font-medium text-[#6B7280]">vs</span>
+              <select
+                aria-label="Selecteer auto B"
+                value={carBId}
+                onChange={(e) => setCarBId(e.target.value)}
+                className="h-9 rounded-lg border border-[#D0D5DD] bg-white px-3 text-xs text-[#111827]"
+              >
+                {cars.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.brand} {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {carA && carB && (() => {
+            const mA = calculateBenchMetrics({
+              rearTireDiameterMm: carA.rearTireDiameterMm,
+              pinionTeeth: carA.pinionTeeth,
+              gearTeeth: carA.gearTeeth,
+              factoryMotorRpm: carA.motorRpm,
+              benchRollerRpm: carA.benchRollerRpm,
+              rollerDiameterMm: carA.benchRollerDiameterMm || 25,
+              carWeightGrams: carA.weightGrams > 0 ? carA.weightGrams : 80,
+            });
+            const mB = calculateBenchMetrics({
+              rearTireDiameterMm: carB.rearTireDiameterMm,
+              pinionTeeth: carB.pinionTeeth,
+              gearTeeth: carB.gearTeeth,
+              factoryMotorRpm: carB.motorRpm,
+              benchRollerRpm: carB.benchRollerRpm,
+              rollerDiameterMm: carB.benchRollerDiameterMm || 25,
+              carWeightGrams: carB.weightGrams > 0 ? carB.weightGrams : 80,
+            });
+            return (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs border-collapse">
+                <thead>
+                  <tr className="bg-[#F9FAFB] border-b border-[#E4E7EC] text-[#6B7280]">
+                    <th className="py-2.5 px-4 text-left font-medium">Eigenschap</th>
+                    <th className="py-2.5 px-4 text-right font-semibold text-[#111827]">
+                      {carA.name}
+                    </th>
+                    <th className="py-2.5 px-4 text-right font-semibold text-[#111827]">
+                      {carB.name}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[
+                    ['Fabrikant', carA.brand, carB.brand],
+                    ['Motorpod', carA.podType, carB.podType],
+                    [
+                      'Tandwielen (ratio)',
+                      `${carA.pinionTeeth}/${carA.gearTeeth} (${formatNum(carA.gearTeeth / carA.pinionTeeth, 2)})`,
+                      `${carB.pinionTeeth}/${carB.gearTeeth} (${formatNum(carB.gearTeeth / carB.pinionTeeth, 2)})`,
+                    ],
+                    [
+                      'Snelheid (m/s · km/u)',
+                      `${formatNum(mA.effectiveSpeedMs, 2)} m/s (${formatNum(mA.effectiveSpeedMs * 3.6, 1)} km/u)`,
+                      `${formatNum(mB.effectiveSpeedMs, 2)} m/s (${formatNum(mB.effectiveSpeedMs * 3.6, 1)} km/u)`,
+                    ],
+                    [
+                      'Acceleratie (indicatief)',
+                      `${formatNum(mA.accelMs2, 1)} m/s² · 0–3m: ${formatNum(mA.timeTo3mSec, 2)} s`,
+                      `${formatNum(mB.accelMs2, 1)} m/s² · 0–3m: ${formatNum(mB.timeTo3mSec, 2)} s`,
+                    ],
+                    [
+                      'Trekkracht (omw/m)',
+                      `${formatNum(mA.revsPerMeter, 1)} (${mA.trackCharacter})`,
+                      `${formatNum(mB.revsPerMeter, 1)} (${mB.trackCharacter})`,
+                    ],
+                    [
+                      'Achterband',
+                      `${formatNum(carA.rearTireDiameterMm, 1)} × ${formatNum(carA.rearTireWidthMm, 1)} mm`,
+                      `${formatNum(carB.rearTireDiameterMm, 1)} × ${formatNum(carB.rearTireWidthMm, 1)} mm`,
+                    ],
+                    [
+                      'H&B Motor RPM',
+                      carA.benchRollerRpm > 0 ? formatNum(carA.benchMotorRpm, 0) : '—',
+                      carB.benchRollerRpm > 0 ? formatNum(carB.benchMotorRpm, 0) : '—',
+                    ],
+                    [
+                      'H&B Index',
+                      carA.benchRollerRpm > 0 ? `${formatNum(carA.benchIndexPct, 1)}%` : '—',
+                      carB.benchRollerRpm > 0 ? `${formatNum(carB.benchIndexPct, 1)}%` : '—',
+                    ],
+                    ['Magnet Marshal', `${carA.magnetDownforceG} g`, `${carB.magnetDownforceG} g`],
+                    [
+                      'Gewicht (body + chassis)',
+                      carA.weightGrams > 0
+                        ? (carA.bodyWeightGrams ?? 0) + (carA.chassisWeightGrams ?? 0) > 0
+                          ? `${formatNum(carA.weightGrams, 1)} g (${formatNum(carA.bodyWeightGrams ?? 0, 1)} + ${formatNum(carA.chassisWeightGrams ?? 0, 1)})`
+                          : `${formatNum(carA.weightGrams, 1)} g`
+                        : '—',
+                      carB.weightGrams > 0
+                        ? (carB.bodyWeightGrams ?? 0) + (carB.chassisWeightGrams ?? 0) > 0
+                          ? `${formatNum(carB.weightGrams, 1)} g (${formatNum(carB.bodyWeightGrams ?? 0, 1)} + ${formatNum(carB.chassisWeightGrams ?? 0, 1)})`
+                          : `${formatNum(carB.weightGrams, 1)} g`
+                        : '—',
+                    ],
+                    ['Loodplaatsing', carA.ballastPlacement, carB.ballastPlacement],
+                    ['Chassis float', carA.chassisFloat, carB.chassisFloat],
+                    ['Motorpod float', carA.podFloat, carB.podFloat],
+                    ['Voorwielen', carA.frontWheelsContact, carB.frontWheelsContact],
+                    [
+                      `Beste tijd (${activeTrack?.name})`,
+                      bestSessionA ? formatLapTime(bestSessionA.bestLapSec) : 'Geen test',
+                      bestSessionB ? formatLapTime(bestSessionB.bestLapSec) : 'Geen test',
+                    ],
+                    [
+                      'Spoorverschil',
+                      bestSessionA ? formatDelta(bestSessionA.laneSpreadSec) : '—',
+                      bestSessionB ? formatDelta(bestSessionB.laneSpreadSec) : '—',
+                    ],
+                  ].map(([label, a, b]) => (
+                    <tr key={label} className="border-b border-[#E4E7EC] last:border-b-0">
+                      <td className="py-2.5 px-4 text-[#4B5563]">{label}</td>
+                      <td className="py-2.5 px-4 text-right font-mono tabular-nums text-[#111827]">
+                        {a}
+                      </td>
+                      <td className="py-2.5 px-4 text-right font-mono tabular-nums text-[#111827]">
+                        {b}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            );
+          })()}
+        </section>
+      )}
+
+      {/* Setup Correlations from Real Data */}
+      {trackSessions.length >= 2 && (
+        <section className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          {[
+            { title: 'Beste per Motorpod', rows: podStats },
+            { title: 'Beste per Chassis-float', rows: floatStats },
+            { title: 'Beste per Loodplaatsing', rows: ballastStats },
+          ].map((group) => (
+            <div key={group.title} className="bg-white border border-[#E4E7EC] rounded-xl p-5">
+              <h3 className="text-sm font-semibold text-[#111827] mb-3">{group.title}</h3>
+              <div className="space-y-2.5">
+                {group.rows.map((r, i) => (
+                  <div
+                    key={r.label}
+                    className="flex items-center justify-between gap-2 text-xs pb-2 border-b border-[#E4E7EC] last:border-b-0 last:pb-0"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-medium text-[#111827] truncate">{r.label}</p>
+                      <p className="text-[11px] text-[#6B7280]">{r.count} test(s)</p>
+                    </div>
+                    <div
+                      className={`font-mono tabular-nums font-semibold shrink-0 ${
+                        i === 0 ? 'text-[#15803D]' : 'text-[#4B5563]'
+                      }`}
+                    >
+                      {formatLapTime(r.bestLap)}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
+
+      {/* Domain-Specific Track Guide + Personal Car Advice */}
+      {activeTrack && trackGuide && (
+        <section className="bg-white border border-[#E4E7EC] rounded-xl p-6 sm:p-8 space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-[#E4E7EC]">
+            <div>
+              <p className="text-xs font-medium text-[#6B7280]">
+                Baangids &amp; persoonlijk advies · {activeTrack.trackType}
+              </p>
+              <h2 className="text-xl font-bold text-[#111827] mt-1">
+                Optimale afstelling voor {activeTrack.name}
+              </h2>
+              <p className="text-sm text-[#4B5563] mt-1 max-w-2xl">{trackGuide.surfaceSummary}</p>
+            </div>
+            {cars.length > 0 && (
+              <div className="shrink-0">
+                <label htmlFor="adv-car-pick" className="block text-[11px] text-[#6B7280] mb-1">
+                  Toets advies aan auto:
+                </label>
+                <select
+                  id="adv-car-pick"
+                  value={adviceCar?.id ?? ''}
+                  onChange={(e) => setAdviceCarId(e.target.value)}
+                  className="h-9 rounded-lg border border-[#D0D5DD] bg-white px-3 text-xs text-[#111827]"
+                >
+                  {cars.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.brand} {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 text-xs">
+            <div>
+              <p className="font-semibold text-[#111827] mb-1">Motorpod</p>
+              <p className="text-[#4B5563] leading-relaxed">{trackGuide.recommendedPod}</p>
+            </div>
+            <div>
+              <p className="font-semibold text-[#111827] mb-1">Chassis schroeven (float)</p>
+              <p className="text-[#4B5563] leading-relaxed">{trackGuide.recommendedChassisFloat}</p>
+            </div>
+            <div>
+              <p className="font-semibold text-[#111827] mb-1">Motorpod float</p>
+              <p className="text-[#4B5563] leading-relaxed">{trackGuide.recommendedPodFloat}</p>
+            </div>
+            <div>
+              <p className="font-semibold text-[#111827] mb-1">Voorwielen</p>
+              <p className="text-[#4B5563] leading-relaxed">{trackGuide.recommendedFrontWheels}</p>
+            </div>
+            <div>
+              <p className="font-semibold text-[#111827] mb-1">Magneetkracht</p>
+              <p className="text-[#4B5563] leading-relaxed">{trackGuide.recommendedMagnetRange}</p>
+            </div>
+            <div>
+              <p className="font-semibold text-[#111827] mb-1">Lood &amp; Banden</p>
+              <p className="text-[#4B5563] leading-relaxed">
+                {trackGuide.recommendedBallast} {trackGuide.recommendedTires}
+              </p>
+            </div>
+          </div>
+
+          {adviceCar && carAdvice.length > 0 && (
+            <div className="pt-5 border-t border-[#E4E7EC]">
+              <h3 className="text-sm font-semibold text-[#111827] mb-3">
+                Concreet advies voor {adviceCar.brand} {adviceCar.name} op {activeTrack.name}
+              </h3>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {carAdvice.map((item, i) => (
+                  <div
+                    key={`${item.category}-${i}`}
+                    className="p-4 rounded-lg bg-[#F9FAFB] border border-[#E4E7EC] flex items-start gap-2.5"
+                  >
+                    {item.severity === 'ok' ? (
+                      <CheckCircle2 className="w-4 h-4 text-[#15803D] shrink-0 mt-0.5" />
+                    ) : item.severity === 'warning' ? (
+                      <AlertTriangle className="w-4 h-4 text-[#C81E24] shrink-0 mt-0.5" />
+                    ) : (
+                      <Info className="w-4 h-4 text-[#B45309] shrink-0 mt-0.5" />
+                    )}
+                    <div>
+                      <p className="text-[11px] font-medium text-[#6B7280]">{item.category}</p>
+                      <p className="text-xs font-semibold text-[#111827] mt-0.5">{item.title}</p>
+                      <p className="text-xs text-[#4B5563] mt-1 leading-relaxed">{item.detail}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}
