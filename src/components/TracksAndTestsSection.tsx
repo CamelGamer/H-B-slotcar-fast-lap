@@ -24,6 +24,7 @@ import {
   type TrackType,
 } from '../types';
 import { avgSpeedKmhFromLap, formatDelta, formatLapTime, formatNum } from '../utils/calculations';
+import { useLanguage } from '../utils/i18n';
 import {
   groupSessionsIntoMeetings,
   laneGridClass,
@@ -76,8 +77,8 @@ function buildEmptyLanes(count: LaneCount): LaneResult[] {
   }));
 }
 
-function formatSignedDelta(delta: number): string {
-  if (Math.abs(delta) < 0.0005) return '0,000 s';
+function formatSignedDelta(delta: number, isEn: boolean): string {
+  if (Math.abs(delta) < 0.0005) return isEn ? '0.000 s' : '0,000 s';
   const sign = delta > 0 ? '+' : '−';
   return `${sign}${formatNum(Math.abs(delta), 3)} s`;
 }
@@ -94,6 +95,7 @@ export function TracksAndTestsSection({
   onUpdateTest,
   onDeleteTest,
 }: TracksAndTestsSectionProps) {
+  const { isEn, tEnum } = useLanguage();
   const [trackModalOpen, setTrackModalOpen] = useState(false);
   const [editingTrackId, setEditingTrackId] = useState<string | undefined>(undefined);
   const [trackForm, setTrackForm] = useState<TrackInput>(emptyTrack());
@@ -118,9 +120,12 @@ export function TracksAndTestsSection({
   const [carFilterId, setCarFilterId] = useState<string>('alle');
   const [confirmDeleteSessionId, setConfirmDeleteSessionId] = useState<string | null>(null);
 
-  // Per-meeting expandable panels (non-destructive matrix + underlying sessions)
   const [openMatrices, setOpenMatrices] = useState<Record<string, boolean>>({});
   const [openSessionsLists, setOpenSessionsLists] = useState<Record<string, boolean>>({});
+
+  const speedUnit = isEn ? 'km/h' : 'km/u';
+  const laneWord = isEn ? 'Lane' : 'Spoor';
+  const lanesWord = isEn ? 'lanes' : 'sporen';
 
   useEffect(() => {
     if (externalAction === 'newTrack') {
@@ -149,7 +154,6 @@ export function TracksAndTestsSection({
     [filteredSessions]
   );
 
-  // Index all meetings across unfiltered sessions for live modal preview
   const allMeetingsByKey = useMemo(() => {
     const map = new Map<string, MeetingGroup>();
     for (const m of groupSessionsIntoMeetings(sessions)) {
@@ -183,7 +187,7 @@ export function TracksAndTestsSection({
   const handleTrackSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!trackForm.name.trim()) {
-      setTrackError('Vul een baannaam in.');
+      setTrackError(isEn ? 'Enter a track name.' : 'Vul een baannaam in.');
       return;
     }
     setSavingTrack(true);
@@ -192,7 +196,9 @@ export function TracksAndTestsSection({
       await onSaveTrack(trackForm, editingTrackId);
       setTrackModalOpen(false);
     } catch (err) {
-      setTrackError(err instanceof Error ? err.message : 'Opslaan mislukt.');
+      setTrackError(
+        err instanceof Error ? err.message : isEn ? 'Failed to save.' : 'Opslaan mislukt.'
+      );
     } finally {
       setSavingTrack(false);
     }
@@ -272,7 +278,6 @@ export function TracksAndTestsSection({
     return laneInputs;
   }, [entryMode, laneInputs, activeSingleLane]);
 
-  // Live preview combining current modal input with existing runs in this same meeting
   const liveModalStats = useMemo(() => {
     const validInput = effectiveModalLanes.filter(
       (l) => Number.isFinite(l.bestLapSec) && l.bestLapSec >= 0.5 && l.bestLapSec <= 300
@@ -281,7 +286,6 @@ export function TracksAndTestsSection({
     const combinedByLane = new Map<number, number>();
     if (activeModalMeeting) {
       for (const agg of activeModalMeeting.filledLanes) {
-        // When editing a session that owns this lane exclusively, skip its old time in preview
         if (
           editingSession &&
           editingSession.id === agg.fastestSession.id &&
@@ -327,8 +331,12 @@ export function TracksAndTestsSection({
     if (liveModalStats.inputValidCount === 0) {
       setTestError(
         entryMode === 'single'
-          ? `Vul een geldige rondetijd in voor spoor ${activeSingleLane} (bijv. 11.500).`
-          : 'Vul minimaal één geldige rondetijd in (bijv. 11.500).'
+          ? isEn
+            ? `Enter a valid lap time for lane ${activeSingleLane} (e.g. 11.500).`
+            : `Vul een geldige rondetijd in voor spoor ${activeSingleLane} (bijv. 11.500).`
+          : isEn
+            ? 'Enter at least one valid lap time (e.g. 11.500).'
+            : 'Vul minimaal één geldige rondetijd in (bijv. 11.500).'
       );
       return;
     }
@@ -347,13 +355,15 @@ export function TracksAndTestsSection({
         const car = cars.find((c) => c.id === selectedCarId);
         const track = tracks.find((t) => t.id === selectedTrackId);
         if (!car || !track) {
-          setTestError('Selecteer zowel een auto als een baan.');
+          setTestError(
+            isEn ? 'Select both a car and a track.' : 'Selecteer zowel een auto als een baan.'
+          );
           setSavingTest(false);
           return;
         }
         const defaultLabel =
           entryMode === 'single'
-            ? `Spoor ${activeSingleLane} · ${testedAt}`
+            ? `${laneWord} ${activeSingleLane} · ${testedAt}`
             : `Test ${testedAt}`;
         await onCreateTest({
           car,
@@ -367,19 +377,23 @@ export function TracksAndTestsSection({
       setTestModalOpen(false);
       setEditingSession(null);
     } catch (err) {
-      setTestError(err instanceof Error ? err.message : 'Test opslaan mislukt.');
+      setTestError(
+        err instanceof Error
+          ? err.message
+          : isEn
+            ? 'Failed to save test.'
+            : 'Test opslaan mislukt.'
+      );
     } finally {
       setSavingTest(false);
     }
   };
 
-  const singleLaneObj =
-    laneInputs.find((l) => l.lane === activeSingleLane) ?? laneInputs[0];
+  const singleLaneObj = laneInputs.find((l) => l.lane === activeSingleLane) ?? laneInputs[0];
 
   const isMatrixOpen = (key: string, idx: number, filledLaneCount: number) => {
     if (filledLaneCount < 2) return false;
     if (openMatrices[key] !== undefined) return openMatrices[key];
-    // Show matrix open by default on the newest meeting so differences pop immediately
     return idx === 0 && meetings.length <= 3;
   };
 
@@ -388,10 +402,13 @@ export function TracksAndTestsSection({
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 border-b border-[#E4E7EC]">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#111827]">Banen &amp; Rondetijden</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-[#111827]">
+            {isEn ? 'Tracks & Lap Times' : 'Banen & Rondetijden'}
+          </h1>
           <p className="text-sm text-[#4B5563] mt-1">
-            Log 1 spoor per sessie of alle sporen ineens. Alle ritten van dezelfde auto, baan en
-            datum verschijnen direct naast elkaar op één pagina zonder verlies van gegevens.
+            {isEn
+              ? 'Log 1 lane per session or all lanes at once. Every run for the same car, track, and date appears side-by-side on one page without losing any data.'
+              : 'Log 1 spoor per sessie of alle sporen ineens. Alle ritten van dezelfde auto, baan en datum verschijnen direct naast elkaar op één pagina zonder verlies van gegevens.'}
           </p>
         </div>
         <div className="flex items-center gap-2.5 shrink-0">
@@ -401,7 +418,7 @@ export function TracksAndTestsSection({
             className="inline-flex items-center gap-2 h-10 px-4 rounded-lg border border-[#D0D5DD] bg-white hover:bg-[#F9FAFB] text-[#111827] text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            Nieuwe baan
+            {isEn ? 'New track' : 'Nieuwe baan'}
           </button>
           <button
             type="button"
@@ -410,18 +427,22 @@ export function TracksAndTestsSection({
             className="inline-flex items-center gap-2 h-10 px-4 rounded-lg bg-[#C81E24] hover:bg-[#A6161C] text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
           >
             <Plus className="w-4 h-4" />
-            Test loggen
+            {isEn ? 'Log test' : 'Test loggen'}
           </button>
         </div>
       </div>
 
       {/* Tracks Grid */}
       <section className="space-y-3">
-        <h2 className="text-sm font-semibold text-[#111827]">Opgeslagen banen ({tracks.length})</h2>
+        <h2 className="text-sm font-semibold text-[#111827]">
+          {isEn ? `Saved tracks (${tracks.length})` : `Opgeslagen banen (${tracks.length})`}
+        </h2>
         {tracks.length === 0 ? (
           <div className="bg-white border border-[#E4E7EC] rounded-xl p-8 text-center">
             <p className="text-sm text-[#4B5563] mb-4">
-              Nog geen banen aangemaakt. Voeg bijvoorbeeld Catalunya (Ninco, 4 sporen) toe.
+              {isEn
+                ? 'No tracks created yet. Add e.g. Catalunya (Ninco, 4 lanes).'
+                : 'Nog geen banen aangemaakt. Voeg bijvoorbeeld Catalunya (Ninco, 4 sporen) toe.'}
             </p>
             <button
               type="button"
@@ -429,7 +450,7 @@ export function TracksAndTestsSection({
               className="inline-flex items-center gap-2 h-9 px-4 rounded-lg bg-[#C81E24] hover:bg-[#A6161C] text-white text-xs font-semibold cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
-              Eerste baan aanmaken
+              {isEn ? 'Create first track' : 'Eerste baan aanmaken'}
             </button>
           </div>
         ) : (
@@ -449,7 +470,7 @@ export function TracksAndTestsSection({
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <p className="text-xs text-[#6B7280]">
-                          {track.trackType} · {track.laneCount} sporen
+                          {tEnum(track.trackType)} · {track.laneCount} {lanesWord}
                           {track.voltage > 0 ? ` · ${formatNum(track.voltage, 1)} V` : ''}
                         </p>
                         <h3 className="text-base font-bold text-[#111827] mt-0.5">{track.name}</h3>
@@ -458,7 +479,7 @@ export function TracksAndTestsSection({
                         <button
                           type="button"
                           onClick={() => openEditTrack(track)}
-                          aria-label={`Bewerk ${track.name}`}
+                          aria-label={isEn ? `Edit ${track.name}` : `Bewerk ${track.name}`}
                           className="p-1.5 text-[#6B7280] hover:text-[#111827] hover:bg-[#F3F4F6] rounded cursor-pointer"
                         >
                           <Edit3 className="w-3.5 h-3.5" />
@@ -472,13 +493,13 @@ export function TracksAndTestsSection({
                             }}
                             className="px-2 py-1 text-[11px] font-semibold bg-[#C81E24] text-white rounded cursor-pointer"
                           >
-                            Wis
+                            {isEn ? 'Delete' : 'Wis'}
                           </button>
                         ) : (
                           <button
                             type="button"
                             onClick={() => setConfirmDeleteTrackId(track.id)}
-                            aria-label={`Verwijder ${track.name}`}
+                            aria-label={isEn ? `Delete ${track.name}` : `Verwijder ${track.name}`}
                             className="p-1.5 text-[#6B7280] hover:text-[#C81E24] hover:bg-[#FEF2F2] rounded cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -489,11 +510,14 @@ export function TracksAndTestsSection({
 
                     <div className="mt-3 text-xs text-[#4B5563] space-y-1">
                       <div>
-                        Grip: <span className="font-medium text-[#111827]">{track.gripLevel}</span>
+                        Grip:{' '}
+                        <span className="font-medium text-[#111827]">
+                          {tEnum(track.gripLevel)}
+                        </span>
                         {track.lengthMeters > 0 && (
                           <>
                             {' '}
-                            · Lengte:{' '}
+                            · {isEn ? 'Length:' : 'Lengte:'}{' '}
                             <span className="font-mono tabular-nums">
                               {formatNum(track.lengthMeters, 1)} m
                             </span>
@@ -517,7 +541,9 @@ export function TracksAndTestsSection({
                           <span className="text-[#6B7280]"> ({bestRecord.carName})</span>
                         </>
                       ) : (
-                        <span className="text-[#6B7280]">Nog geen tests</span>
+                        <span className="text-[#6B7280]">
+                          {isEn ? 'No tests yet' : 'Nog geen tests'}
+                        </span>
                       )}
                     </div>
                     <button
@@ -526,7 +552,7 @@ export function TracksAndTestsSection({
                       disabled={cars.length === 0}
                       className="text-xs font-semibold text-[#C81E24] hover:text-[#A6161C] whitespace-nowrap cursor-pointer disabled:opacity-40"
                     >
-                      + Test op baan
+                      {isEn ? '+ Test on track' : '+ Test op baan'}
                     </button>
                   </div>
                 </div>
@@ -541,23 +567,34 @@ export function TracksAndTestsSection({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-bold text-[#111827]">
-              Spooroverzicht per meeting ({meetings.length})
+              {isEn
+                ? `Lane overview per meeting (${meetings.length})`
+                : `Spooroverzicht per meeting (${meetings.length})`}
             </h2>
             <p className="text-xs text-[#6B7280] mt-0.5">
               {filteredSessions.length}{' '}
-              {filteredSessions.length === 1 ? 'opgeslagen sessie' : 'opgeslagen sessies'} — alle
-              individuele tijden, notities en setups blijven volledig bewaard.
+              {isEn
+                ? filteredSessions.length === 1
+                  ? 'saved session'
+                  : 'saved sessions'
+                : filteredSessions.length === 1
+                  ? 'opgeslagen sessie'
+                  : 'opgeslagen sessies'}{' '}
+              —{' '}
+              {isEn
+                ? 'all individual lap times, notes, and setups remain fully preserved.'
+                : 'alle individuele tijden, notities en setups blijven volledig bewaard.'}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {cars.length > 0 && (
               <select
-                aria-label="Filter meetings op auto"
+                aria-label={isEn ? 'Filter meetings by car' : 'Filter meetings op auto'}
                 value={carFilterId}
                 onChange={(e) => setCarFilterId(e.target.value)}
                 className="h-9 rounded-lg border border-[#D0D5DD] bg-white px-3 text-xs text-[#111827]"
               >
-                <option value="alle">Alle auto&apos;s</option>
+                <option value="alle">{isEn ? 'All cars' : "Alle auto's"}</option>
                 {cars.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.brand} {c.name}
@@ -567,15 +604,15 @@ export function TracksAndTestsSection({
             )}
             {tracks.length > 0 && (
               <select
-                aria-label="Filter meetings op baan"
+                aria-label={isEn ? 'Filter meetings by track' : 'Filter meetings op baan'}
                 value={trackFilterId}
                 onChange={(e) => setTrackFilterId(e.target.value)}
                 className="h-9 rounded-lg border border-[#D0D5DD] bg-white px-3 text-xs text-[#111827]"
               >
-                <option value="alle">Alle banen</option>
+                <option value="alle">{isEn ? 'All tracks' : 'Alle banen'}</option>
                 {tracks.map((t) => (
                   <option key={t.id} value={t.id}>
-                    {t.name} ({t.trackType})
+                    {t.name} ({tEnum(t.trackType)})
                   </option>
                 ))}
               </select>
@@ -585,8 +622,18 @@ export function TracksAndTestsSection({
 
         {meetings.length === 0 ? (
           <div className="bg-white border border-[#E4E7EC] rounded-xl p-8 text-center text-sm text-[#4B5563]">
-            Nog geen testsessies gevonden. Klik op <span className="font-medium">Test loggen</span> om
-            1 spoor per sessie of alle sporen tegelijk vast te leggen.
+            {isEn ? (
+              <>
+                No test sessions found yet. Click <span className="font-medium">Log test</span> to
+                record 1 lane per session or all lanes at once.
+              </>
+            ) : (
+              <>
+                Nog geen testsessies gevonden. Klik op{' '}
+                <span className="font-medium">Test loggen</span> om 1 spoor per sessie of alle
+                sporen tegelijk vast te leggen.
+              </>
+            )}
           </div>
         ) : (
           <div className="space-y-5">
@@ -616,7 +663,7 @@ export function TracksAndTestsSection({
                         </span>
                         <span className="text-[#9CA3AF]">·</span>
                         <span className="text-xs text-[#6B7280]">
-                          {meeting.trackType} · {meeting.laneCount} sporen
+                          {tEnum(meeting.trackType)} · {meeting.laneCount} {lanesWord}
                         </span>
                       </div>
                       <p className="text-xs text-[#6B7280] font-mono tabular-nums flex flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -627,12 +674,19 @@ export function TracksAndTestsSection({
                             isPartial ? 'text-[#B45309] font-medium' : 'text-[#15803D] font-medium'
                           }
                         >
-                          {meeting.filledLaneCount}/{meeting.laneCount} sporen ingevuld
+                          {meeting.filledLaneCount}/{meeting.laneCount}{' '}
+                          {isEn ? 'lanes filled' : 'sporen ingevuld'}
                         </span>
                         <span>·</span>
                         <span>
                           {meeting.sessions.length}{' '}
-                          {meeting.sessions.length === 1 ? 'sessie' : 'sessies'}
+                          {isEn
+                            ? meeting.sessions.length === 1
+                              ? 'session'
+                              : 'sessions'
+                            : meeting.sessions.length === 1
+                              ? 'sessie'
+                              : 'sessies'}
                         </span>
                         <span>·</span>
                         <span>
@@ -644,7 +698,7 @@ export function TracksAndTestsSection({
                           <>
                             <span>·</span>
                             <span className="text-[#B45309] font-medium">
-                              Wisselende setups
+                              {isEn ? 'Mixed setups' : 'Wisselende setups'}
                             </span>
                           </>
                         )}
@@ -654,7 +708,9 @@ export function TracksAndTestsSection({
                     <div className="flex flex-wrap items-center gap-5 shrink-0">
                       <div className="text-left sm:text-right">
                         <div className="text-[11px] text-[#6B7280]">
-                          Snelste (spoor {meeting.bestLane})
+                          {isEn
+                            ? `Fastest (lane ${meeting.bestLane})`
+                            : `Snelste (spoor ${meeting.bestLane})`}
                         </div>
                         <div className="font-mono tabular-nums text-sm font-bold text-[#15803D]">
                           {formatLapTime(meeting.bestLapSec)}
@@ -663,7 +719,9 @@ export function TracksAndTestsSection({
                       {meeting.filledLaneCount >= 2 && (
                         <div className="text-left sm:text-right">
                           <div className="text-[11px] text-[#6B7280]">
-                            Langzaamste (spoor {meeting.worstLane})
+                            {isEn
+                              ? `Slowest (lane ${meeting.worstLane})`
+                              : `Langzaamste (spoor ${meeting.worstLane})`}
                           </div>
                           <div className="font-mono tabular-nums text-sm font-semibold text-[#111827]">
                             {formatLapTime(meeting.worstLapSec)}
@@ -671,7 +729,9 @@ export function TracksAndTestsSection({
                         </div>
                       )}
                       <div className="text-left sm:text-right">
-                        <div className="text-[11px] text-[#6B7280]">Spoorverschil</div>
+                        <div className="text-[11px] text-[#6B7280]">
+                          {isEn ? 'Lane spread' : 'Spoorverschil'}
+                        </div>
                         <div
                           className={`font-mono tabular-nums text-sm font-bold ${
                             meeting.filledLaneCount < 2
@@ -688,7 +748,9 @@ export function TracksAndTestsSection({
                       </div>
                       {meeting.filledLaneCount >= 2 && (
                         <div className="text-left sm:text-right hidden sm:block">
-                          <div className="text-[11px] text-[#6B7280]">Gem. sporen</div>
+                          <div className="text-[11px] text-[#6B7280]">
+                            {isEn ? 'Lane avg.' : 'Gem. sporen'}
+                          </div>
                           <div className="font-mono tabular-nums text-xs font-medium text-[#4B5563]">
                             {formatLapTime(meeting.avgAcrossLanesSec)}
                           </div>
@@ -708,7 +770,11 @@ export function TracksAndTestsSection({
                         className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-[#D0D5DD] bg-white hover:bg-[#F9FAFB] text-xs font-semibold text-[#111827] whitespace-nowrap cursor-pointer"
                       >
                         <Plus className="w-3.5 h-3.5" />
-                        {firstMissingLane ? `Spoor ${firstMissingLane}` : 'Rit toevoegen'}
+                        {firstMissingLane
+                          ? `${laneWord} ${firstMissingLane}`
+                          : isEn
+                            ? 'Add run'
+                            : 'Rit toevoegen'}
                       </button>
                     </div>
                   </div>
@@ -726,9 +792,11 @@ export function TracksAndTestsSection({
                             >
                               <div className="flex items-center justify-between">
                                 <span className="text-xs font-mono font-semibold text-[#6B7280]">
-                                  Spoor {laneNum}
+                                  {laneWord} {laneNum}
                                 </span>
-                                <span className="text-[11px] text-[#9CA3AF]">Nog leeg</span>
+                                <span className="text-[11px] text-[#9CA3AF]">
+                                  {isEn ? 'Empty' : 'Nog leeg'}
+                                </span>
                               </div>
                               <div className="font-mono tabular-nums text-lg font-semibold text-[#9CA3AF]">
                                 —
@@ -747,7 +815,7 @@ export function TracksAndTestsSection({
                                 className="inline-flex items-center justify-center gap-1 h-8 rounded-md border border-[#D0D5DD] bg-white hover:bg-[#F3F4F6] text-xs font-medium text-[#111827] cursor-pointer"
                               >
                                 <Plus className="w-3.5 h-3.5" />
-                                Spoor {laneNum} invullen
+                                {isEn ? `Fill lane ${laneNum}` : `Spoor ${laneNum} invullen`}
                               </button>
                             </div>
                           );
@@ -760,7 +828,6 @@ export function TracksAndTestsSection({
                           meeting.filledLaneCount >= 2 &&
                           laneNum === meeting.worstLane &&
                           meeting.laneSpreadSec > 0;
-                        // Relative bar: fastest = 100%, slowest = 28% for clear visual separation
                         const barPct =
                           meeting.filledLaneCount >= 2 && meeting.laneSpreadSec > 0
                             ? Math.max(
@@ -782,7 +849,7 @@ export function TracksAndTestsSection({
                           >
                             <div className="flex items-baseline justify-between gap-2">
                               <span className="text-xs font-mono font-bold text-[#111827]">
-                                Spoor {laneNum}
+                                {laneWord} {laneNum}
                               </span>
                               <span
                                 className={`text-[11px] font-mono tabular-nums font-semibold ${
@@ -794,10 +861,14 @@ export function TracksAndTestsSection({
                                 }`}
                               >
                                 {meeting.filledLaneCount < 2
-                                  ? '1 spoor'
+                                  ? isEn
+                                    ? '1 lane'
+                                    : '1 spoor'
                                   : isBest
-                                    ? 'Snelste'
-                                    : formatSignedDelta(delta)}
+                                    ? isEn
+                                      ? 'Fastest'
+                                      : 'Snelste'
+                                    : formatSignedDelta(delta, isEn)}
                               </span>
                             </div>
 
@@ -824,7 +895,9 @@ export function TracksAndTestsSection({
                             <div className="text-[11px] text-[#4B5563] space-y-0.5 font-mono tabular-nums">
                               <div className="flex flex-wrap items-center gap-x-2">
                                 {agg.avgLapSec > 0 && (
-                                  <span>Gem. {formatLapTime(agg.avgLapSec)}</span>
+                                  <span>
+                                    {isEn ? 'Avg.' : 'Gem.'} {formatLapTime(agg.avgLapSec)}
+                                  </span>
                                 )}
                                 {track && track.lengthMeters > 0 && (
                                   <span>
@@ -832,14 +905,16 @@ export function TracksAndTestsSection({
                                       avgSpeedKmhFromLap(track.lengthMeters, agg.bestLapSec),
                                       1
                                     )}{' '}
-                                    km/u
+                                    {speedUnit}
                                   </span>
                                 )}
                                 <span>{agg.deslots} deslots</span>
                               </div>
                               {agg.runCount > 1 && (
                                 <div className="text-[#6B7280] font-sans">
-                                  {agg.runCount} ritten bewaard (snelste getoond)
+                                  {isEn
+                                    ? `${agg.runCount} runs kept (fastest shown)`
+                                    : `${agg.runCount} ritten bewaard (snelste getoond)`}
                                 </div>
                               )}
                               {agg.fastestNote && (
@@ -872,7 +947,9 @@ export function TracksAndTestsSection({
                             }`}
                           >
                             <Grid className="w-3.5 h-3.5" />
-                            <span>Onderlinge verschillen</span>
+                            <span>
+                              {isEn ? 'Pairwise differences' : 'Onderlinge verschillen'}
+                            </span>
                             {matrixOpen ? (
                               <ChevronUp className="w-3.5 h-3.5" />
                             ) : (
@@ -896,7 +973,9 @@ export function TracksAndTestsSection({
                         >
                           <List className="w-3.5 h-3.5" />
                           <span>
-                            Alle sessies &amp; setups ({meeting.sessions.length})
+                            {isEn
+                              ? `All sessions & setups (${meeting.sessions.length})`
+                              : `Alle sessies & setups (${meeting.sessions.length})`}
                           </span>
                           {sessionsOpen ? (
                             <ChevronUp className="w-3.5 h-3.5" />
@@ -908,7 +987,7 @@ export function TracksAndTestsSection({
 
                       {meeting.uniqueNotes.length > 0 && (
                         <p className="text-[11px] text-[#6B7280] truncate max-w-md">
-                          Notitie: {meeting.uniqueNotes[0]}
+                          {isEn ? 'Note:' : 'Notitie:'} {meeting.uniqueNotes[0]}
                           {meeting.uniqueNotes.length > 1
                             ? ` (+${meeting.uniqueNotes.length - 1})`
                             : ''}
@@ -917,15 +996,19 @@ export function TracksAndTestsSection({
                     </div>
                   </div>
 
-                  {/* Pairwise Lane Difference Matrix (every lane vs every other lane) */}
+                  {/* Pairwise Lane Difference Matrix */}
                   {matrixOpen && meeting.filledLaneCount >= 2 && (
                     <div className="px-5 py-4 bg-[#F9FAFB] border-t border-[#E4E7EC] space-y-2">
                       <div className="flex flex-wrap items-baseline justify-between gap-2">
                         <h4 className="text-xs font-semibold text-[#111827]">
-                          Verschil tussen de sporen onderling (rij t.o.v. kolom)
+                          {isEn
+                            ? 'Difference between lanes (row vs. column)'
+                            : 'Verschil tussen de sporen onderling (rij t.o.v. kolom)'}
                         </h4>
                         <span className="text-[11px] text-[#6B7280]">
-                          Groen (−) = sneller dan kolom · Rood (+) = langzamer dan kolom
+                          {isEn
+                            ? 'Green (−) = faster than column · Red (+) = slower than column'
+                            : 'Groen (−) = sneller dan kolom · Rood (+) = langzamer dan kolom'}
                         </span>
                       </div>
                       <div className="overflow-x-auto">
@@ -933,14 +1016,14 @@ export function TracksAndTestsSection({
                           <thead>
                             <tr className="bg-[#F4F5F7] text-[#4B5563] border-b border-[#E4E7EC]">
                               <th className="py-2 px-3 text-left font-medium whitespace-nowrap">
-                                Spoor ↓ vs →
+                                {isEn ? 'Lane ↓ vs →' : 'Spoor ↓ vs →'}
                               </th>
                               {meeting.filledLanes.map((col) => (
                                 <th
                                   key={col.lane}
                                   className="py-2 px-3 text-right font-mono font-semibold whitespace-nowrap"
                                 >
-                                  Spoor {col.lane}
+                                  {laneWord} {col.lane}
                                   <div className="text-[10px] font-normal text-[#6B7280]">
                                     {formatLapTime(col.bestLapSec)}
                                   </div>
@@ -955,7 +1038,7 @@ export function TracksAndTestsSection({
                                 className="border-b border-[#E4E7EC] last:border-b-0"
                               >
                                 <td className="py-2 px-3 font-mono font-semibold text-[#111827] whitespace-nowrap bg-[#F9FAFB]">
-                                  Spoor {row.lane}
+                                  {laneWord} {row.lane}
                                   <span className="ml-2 text-[11px] font-normal text-[#6B7280]">
                                     {formatLapTime(row.bestLapSec)}
                                   </span>
@@ -985,7 +1068,7 @@ export function TracksAndTestsSection({
                                             : 'text-[#4B5563]'
                                       }`}
                                     >
-                                      {formatSignedDelta(diff)}
+                                      {formatSignedDelta(diff, isEn)}
                                     </td>
                                   );
                                 })}
@@ -997,7 +1080,7 @@ export function TracksAndTestsSection({
                     </div>
                   )}
 
-                  {/* Full Individual Sessions Drawer (100% lossless) */}
+                  {/* Full Individual Sessions Drawer */}
                   {sessionsOpen && (
                     <div className="bg-[#F9FAFB] border-t border-[#E4E7EC] divide-y divide-[#E4E7EC]">
                       {meeting.sessions.map((s) => (
@@ -1006,22 +1089,27 @@ export function TracksAndTestsSection({
                             <div className="space-y-0.5">
                               <div className="flex flex-wrap items-center gap-x-2 text-xs">
                                 <span className="font-semibold text-[#111827]">
-                                  {s.sessionLabel || `Sessie ${s.testedAt}`}
+                                  {s.sessionLabel ||
+                                    `${isEn ? 'Session' : 'Sessie'} ${s.testedAt}`}
                                 </span>
                                 <span className="text-[#9CA3AF]">·</span>
                                 <span className="font-mono text-[#4B5563]">
-                                  Sporen: {s.lanes.map((l) => l.lane).join(', ')}
+                                  {isEn ? 'Lanes:' : 'Sporen:'}{' '}
+                                  {s.lanes.map((l) => l.lane).join(', ')}
                                 </span>
                                 <span className="text-[#9CA3AF]">·</span>
                                 <span className="font-mono text-[#6B7280]">{s.testedAt}</span>
                               </div>
                               <p className="text-[11px] text-[#6B7280]">
                                 {s.setupSnapshot.podType} {s.setupSnapshot.pinionTeeth}/
-                                {s.setupSnapshot.gearTeeth} · {s.setupSnapshot.magnetDownforceG} g
-                                magneet · Chassis: {s.setupSnapshot.chassisFloat} · Pod:{' '}
-                                {s.setupSnapshot.podFloat} · Voorwielen:{' '}
-                                {s.setupSnapshot.frontWheelsContact} · Lood:{' '}
-                                {s.setupSnapshot.ballastPlacement} · Band:{' '}
+                                {s.setupSnapshot.gearTeeth} · {s.setupSnapshot.magnetDownforceG} g ·
+                                Chassis: {tEnum(s.setupSnapshot.chassisFloat)} · Pod:{' '}
+                                {tEnum(s.setupSnapshot.podFloat)} ·{' '}
+                                {isEn ? 'Front:' : 'Voorwielen:'}{' '}
+                                {tEnum(s.setupSnapshot.frontWheelsContact)} ·{' '}
+                                {isEn ? 'Ballast:' : 'Lood:'}{' '}
+                                {tEnum(s.setupSnapshot.ballastPlacement)} ·{' '}
+                                {isEn ? 'Tire:' : 'Band:'}{' '}
                                 {formatNum(s.setupSnapshot.rearTireDiameterMm, 1)}×
                                 {formatNum(s.setupSnapshot.rearTireWidthMm, 1)} mm
                               </p>
@@ -1033,7 +1121,7 @@ export function TracksAndTestsSection({
                                 className="px-2.5 py-1 inline-flex items-center gap-1 text-xs font-medium text-[#374151] hover:text-[#111827] bg-white border border-[#D0D5DD] hover:bg-[#F3F4F6] rounded-md cursor-pointer"
                               >
                                 <Edit3 className="w-3.5 h-3.5" />
-                                Bewerk
+                                {isEn ? 'Edit' : 'Bewerk'}
                               </button>
                               {confirmDeleteSessionId === s.id ? (
                                 <button
@@ -1044,13 +1132,13 @@ export function TracksAndTestsSection({
                                   }}
                                   className="px-2.5 py-1 text-xs font-semibold bg-[#C81E24] text-white rounded-md cursor-pointer"
                                 >
-                                  Bevestig wis
+                                  {isEn ? 'Confirm' : 'Bevestig wis'}
                                 </button>
                               ) : (
                                 <button
                                   type="button"
                                   onClick={() => setConfirmDeleteSessionId(s.id)}
-                                  aria-label="Verwijder sessie"
+                                  aria-label={isEn ? 'Delete session' : 'Verwijder sessie'}
                                   className="p-1.5 text-[#6B7280] hover:text-[#C81E24] hover:bg-[#FEF2F2] rounded-md cursor-pointer"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
@@ -1063,12 +1151,16 @@ export function TracksAndTestsSection({
                             <table className="w-full text-xs border-collapse">
                               <thead>
                                 <tr className="text-[#6B7280] border-b border-[#E4E7EC]">
-                                  <th className="py-1.5 text-left font-medium">Spoor</th>
-                                  <th className="py-1.5 text-right font-medium">Beste tijd</th>
-                                  <th className="py-1.5 text-right font-medium">Gem. tijd</th>
+                                  <th className="py-1.5 text-left font-medium">{laneWord}</th>
+                                  <th className="py-1.5 text-right font-medium">
+                                    {isEn ? 'Best lap' : 'Beste tijd'}
+                                  </th>
+                                  <th className="py-1.5 text-right font-medium">
+                                    {isEn ? 'Avg. lap' : 'Gem. tijd'}
+                                  </th>
                                   <th className="py-1.5 text-right font-medium">Deslots</th>
                                   <th className="py-1.5 pl-4 text-left font-medium">
-                                    Spoornotitie
+                                    {isEn ? 'Lane note' : 'Spoornotitie'}
                                   </th>
                                 </tr>
                               </thead>
@@ -1079,7 +1171,7 @@ export function TracksAndTestsSection({
                                     className="border-b border-[#E4E7EC]/60 last:border-b-0"
                                   >
                                     <td className="py-1.5 font-mono font-semibold text-[#111827]">
-                                      Spoor {lane.lane}
+                                      {laneWord} {lane.lane}
                                     </td>
                                     <td className="py-1.5 text-right font-mono tabular-nums font-semibold text-[#111827]">
                                       {formatLapTime(lane.bestLapSec)}
@@ -1101,7 +1193,9 @@ export function TracksAndTestsSection({
 
                           {s.notes && (
                             <p className="text-xs text-[#4B5563]">
-                              <span className="font-medium text-[#111827]">Sessienotitie:</span>{' '}
+                              <span className="font-medium text-[#111827]">
+                                {isEn ? 'Session note:' : 'Sessienotitie:'}
+                              </span>{' '}
                               {s.notes}
                             </p>
                           )}
@@ -1126,12 +1220,18 @@ export function TracksAndTestsSection({
           <div className="bg-white border border-[#E4E7EC] rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
             <div className="px-6 py-4 border-b border-[#E4E7EC] flex items-center justify-between">
               <h2 className="text-lg font-bold text-[#111827]">
-                {editingTrackId ? 'Baan bewerken' : 'Nieuwe baan aanmaken'}
+                {editingTrackId
+                  ? isEn
+                    ? 'Edit track'
+                    : 'Baan bewerken'
+                  : isEn
+                    ? 'Create new track'
+                    : 'Nieuwe baan aanmaken'}
               </h2>
               <button
                 type="button"
                 onClick={() => setTrackModalOpen(false)}
-                aria-label="Sluiten"
+                aria-label={isEn ? 'Close' : 'Sluiten'}
                 className="p-2 text-[#6B7280] hover:text-[#111827] rounded-lg hover:bg-[#F3F4F6] cursor-pointer"
               >
                 <X className="w-5 h-5" />
@@ -1143,14 +1243,14 @@ export function TracksAndTestsSection({
                   htmlFor="track-name"
                   className="block text-xs font-medium text-[#4B5563] mb-1"
                 >
-                  Baannaam *
+                  {isEn ? 'Track name *' : 'Baannaam *'}
                 </label>
                 <input
                   id="track-name"
                   type="text"
                   required
                   maxLength={80}
-                  placeholder="Bijv. Catalunya"
+                  placeholder={isEn ? 'E.g. Catalunya' : 'Bijv. Catalunya'}
                   value={trackForm.name}
                   onChange={(e) => setTrackForm({ ...trackForm, name: e.target.value })}
                   className="w-full h-10 rounded-lg border border-[#D0D5DD] px-3 text-sm"
@@ -1163,7 +1263,7 @@ export function TracksAndTestsSection({
                     htmlFor="track-type"
                     className="block text-xs font-medium text-[#4B5563] mb-1"
                   >
-                    Type baan
+                    {isEn ? 'Track type' : 'Type baan'}
                   </label>
                   <select
                     id="track-type"
@@ -1175,7 +1275,7 @@ export function TracksAndTestsSection({
                   >
                     {TRACK_TYPES.map((t) => (
                       <option key={t} value={t}>
-                        {t}
+                        {tEnum(t)}
                       </option>
                     ))}
                   </select>
@@ -1185,7 +1285,7 @@ export function TracksAndTestsSection({
                     htmlFor="track-lanes"
                     className="block text-xs font-medium text-[#4B5563] mb-1"
                   >
-                    Aantal sporen
+                    {isEn ? 'Number of lanes' : 'Aantal sporen'}
                   </label>
                   <select
                     id="track-lanes"
@@ -1200,7 +1300,7 @@ export function TracksAndTestsSection({
                   >
                     {LANE_COUNTS.map((n) => (
                       <option key={n} value={n}>
-                        {n} sporen
+                        {n} {lanesWord}
                       </option>
                     ))}
                   </select>
@@ -1210,7 +1310,7 @@ export function TracksAndTestsSection({
                     htmlFor="track-len"
                     className="block text-xs font-medium text-[#4B5563] mb-1"
                   >
-                    Lengte (meter, optioneel)
+                    {isEn ? 'Length (meters, optional)' : 'Lengte (meter, optioneel)'}
                   </label>
                   <input
                     id="track-len"
@@ -1230,7 +1330,7 @@ export function TracksAndTestsSection({
                     htmlFor="track-volt"
                     className="block text-xs font-medium text-[#4B5563] mb-1"
                   >
-                    Voltage (V, optioneel)
+                    {isEn ? 'Voltage (V, optional)' : 'Voltage (V, optioneel)'}
                   </label>
                   <input
                     id="track-volt"
@@ -1252,7 +1352,7 @@ export function TracksAndTestsSection({
                   htmlFor="track-grip"
                   className="block text-xs font-medium text-[#4B5563] mb-1"
                 >
-                  Gripniveau
+                  {isEn ? 'Grip level' : 'Gripniveau'}
                 </label>
                 <select
                   id="track-grip"
@@ -1264,7 +1364,7 @@ export function TracksAndTestsSection({
                 >
                   {GRIP_LEVELS.map((g) => (
                     <option key={g} value={g}>
-                      {g}
+                      {tEnum(g)}
                     </option>
                   ))}
                 </select>
@@ -1275,7 +1375,7 @@ export function TracksAndTestsSection({
                   htmlFor="track-notes"
                   className="block text-xs font-medium text-[#4B5563] mb-1"
                 >
-                  Karakteristiek / notities
+                  {isEn ? 'Characteristics / notes' : 'Karakteristiek / notities'}
                 </label>
                 <textarea
                   id="track-notes"
@@ -1283,7 +1383,11 @@ export function TracksAndTestsSection({
                   maxLength={500}
                   value={trackForm.notes}
                   onChange={(e) => setTrackForm({ ...trackForm, notes: e.target.value })}
-                  placeholder="Bijv. lang recht stuk, krappe hairpins, rubberlaag op spoor 2 & 3..."
+                  placeholder={
+                    isEn
+                      ? 'E.g. long straight, tight hairpins, rubbered-in lanes 2 & 3...'
+                      : 'Bijv. lang recht stuk, krappe hairpins, rubberlaag op spoor 2 & 3...'
+                  }
                   className="w-full rounded-lg border border-[#D0D5DD] px-3 py-2 text-sm"
                 />
               </div>
@@ -1296,14 +1400,24 @@ export function TracksAndTestsSection({
                   onClick={() => setTrackModalOpen(false)}
                   className="h-10 px-4 rounded-lg border border-[#D0D5DD] bg-white text-sm font-medium text-[#111827] cursor-pointer"
                 >
-                  Annuleren
+                  {isEn ? 'Cancel' : 'Annuleren'}
                 </button>
                 <button
                   type="submit"
                   disabled={savingTrack}
                   className="h-10 px-5 rounded-lg bg-[#C81E24] hover:bg-[#A6161C] text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
                 >
-                  {savingTrack ? 'Opslaan...' : editingTrackId ? 'Bijwerken' : 'Baan opslaan'}
+                  {savingTrack
+                    ? isEn
+                      ? 'Saving...'
+                      : 'Opslaan...'
+                    : editingTrackId
+                      ? isEn
+                        ? 'Update'
+                        : 'Bijwerken'
+                      : isEn
+                        ? 'Save track'
+                        : 'Baan opslaan'}
                 </button>
               </div>
             </form>
@@ -1311,7 +1425,7 @@ export function TracksAndTestsSection({
         </div>
       )}
 
-      {/* Test Session Modal (Single Lane OR All Lanes) */}
+      {/* Test Session Modal */}
       {testModalOpen && (
         <div
           className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
@@ -1322,8 +1436,12 @@ export function TracksAndTestsSection({
             <div className="sticky top-0 bg-white px-6 py-4 border-b border-[#E4E7EC] flex items-center justify-between z-10">
               <h2 className="text-lg font-bold text-[#111827]">
                 {editingSession
-                  ? `Sessie bewerken — ${editingSession.carName}`
-                  : 'Rondetijden loggen'}
+                  ? isEn
+                    ? `Edit session — ${editingSession.carName}`
+                    : `Sessie bewerken — ${editingSession.carName}`
+                  : isEn
+                    ? 'Log lap times'
+                    : 'Rondetijden loggen'}
               </h2>
               <button
                 type="button"
@@ -1331,7 +1449,7 @@ export function TracksAndTestsSection({
                   setTestModalOpen(false);
                   setEditingSession(null);
                 }}
-                aria-label="Sluiten"
+                aria-label={isEn ? 'Close' : 'Sluiten'}
                 className="p-2 text-[#6B7280] hover:text-[#111827] rounded-lg hover:bg-[#F3F4F6] cursor-pointer"
               >
                 <X className="w-5 h-5" />
@@ -1344,7 +1462,7 @@ export function TracksAndTestsSection({
                     htmlFor="test-car"
                     className="block text-xs font-medium text-[#4B5563] mb-1"
                   >
-                    Auto *
+                    {isEn ? 'Car *' : 'Auto *'}
                   </label>
                   <select
                     id="test-car"
@@ -1365,7 +1483,7 @@ export function TracksAndTestsSection({
                     htmlFor="test-track"
                     className="block text-xs font-medium text-[#4B5563] mb-1"
                   >
-                    Baan *
+                    {isEn ? 'Track *' : 'Baan *'}
                   </label>
                   <select
                     id="test-track"
@@ -1376,7 +1494,7 @@ export function TracksAndTestsSection({
                   >
                     {tracks.map((t) => (
                       <option key={t.id} value={t.id}>
-                        {t.name} ({t.trackType} · {t.laneCount} sporen)
+                        {t.name} ({tEnum(t.trackType)} · {t.laneCount} {lanesWord})
                       </option>
                     ))}
                   </select>
@@ -1386,13 +1504,15 @@ export function TracksAndTestsSection({
                     htmlFor="test-label"
                     className="block text-xs font-medium text-[#4B5563] mb-1"
                   >
-                    Sessie-label (optioneel)
+                    {isEn ? 'Session label (optional)' : 'Sessie-label (optioneel)'}
                   </label>
                   <input
                     id="test-label"
                     type="text"
                     maxLength={80}
-                    placeholder="Bijv. Banden geschuurd, 18g magneet"
+                    placeholder={
+                      isEn ? 'E.g. Trued tires, 18g magnet' : 'Bijv. Banden geschuurd, 18g magneet'
+                    }
                     value={sessionLabel}
                     onChange={(e) => setSessionLabel(e.target.value)}
                     className="w-full h-10 rounded-lg border border-[#D0D5DD] px-3 text-sm"
@@ -1403,7 +1523,7 @@ export function TracksAndTestsSection({
                     htmlFor="test-date"
                     className="block text-xs font-medium text-[#4B5563] mb-1"
                   >
-                    Datum (meeting)
+                    {isEn ? 'Date (meeting)' : 'Datum (meeting)'}
                   </label>
                   <input
                     id="test-date"
@@ -1415,10 +1535,9 @@ export function TracksAndTestsSection({
                 </div>
               </div>
 
-              {/* Entry Mode Switcher: 1 lane OR all lanes */}
               <div className="pt-3 border-t border-[#E4E7EC] space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  {(!editingSession || editingSession.lanes.length <= 1) ? (
+                  {!editingSession || editingSession.lanes.length <= 1 ? (
                     <div className="inline-flex rounded-lg border border-[#D0D5DD] bg-[#F4F5F7] p-0.5 self-start">
                       <button
                         type="button"
@@ -1429,7 +1548,7 @@ export function TracksAndTestsSection({
                             : 'text-[#4B5563] hover:text-[#111827]'
                         }`}
                       >
-                        1 spoor tegelijk
+                        {isEn ? '1 lane at a time' : '1 spoor tegelijk'}
                       </button>
                       <button
                         type="button"
@@ -1440,28 +1559,40 @@ export function TracksAndTestsSection({
                             : 'text-[#4B5563] hover:text-[#111827]'
                         }`}
                       >
-                        Alle {laneInputs.length} sporen ineens
+                        {isEn
+                          ? `All ${laneInputs.length} lanes at once`
+                          : `Alle ${laneInputs.length} sporen ineens`}
                       </button>
                     </div>
                   ) : (
                     <p className="text-xs font-semibold text-[#111827]">
-                      Alle {laneInputs.length} sporen in deze sessie
+                      {isEn
+                        ? `All ${laneInputs.length} lanes in this session`
+                        : `Alle ${laneInputs.length} sporen in deze sessie`}
                     </p>
                   )}
 
                   <p className="text-[11px] font-mono tabular-nums text-[#4B5563]">
                     {liveModalStats.totalMeetingLanes >= 2
-                      ? `Meeting: ${liveModalStats.totalMeetingLanes}/${laneInputs.length} · Beste ${formatLapTime(liveModalStats.best)} (spoor ${liveModalStats.bestLane}) · Verschil ${formatDelta(liveModalStats.spread)}`
+                      ? isEn
+                        ? `Meeting: ${liveModalStats.totalMeetingLanes}/${laneInputs.length} · Best ${formatLapTime(liveModalStats.best)} (lane ${liveModalStats.bestLane}) · Spread ${formatDelta(liveModalStats.spread)}`
+                        : `Meeting: ${liveModalStats.totalMeetingLanes}/${laneInputs.length} · Beste ${formatLapTime(liveModalStats.best)} (spoor ${liveModalStats.bestLane}) · Verschil ${formatDelta(liveModalStats.spread)}`
                       : liveModalStats.totalMeetingLanes === 1
-                        ? 'Meeting: 1 spoor bekend'
-                        : 'Vul 1 spoor of alle sporen in'}
+                        ? isEn
+                          ? 'Meeting: 1 lane logged'
+                          : 'Meeting: 1 spoor bekend'
+                        : isEn
+                          ? 'Enter 1 lane or all lanes'
+                          : 'Vul 1 spoor of alle sporen in'}
                   </p>
                 </div>
 
                 {entryMode === 'single' && singleLaneObj ? (
                   <div className="space-y-4">
                     <div>
-                      <p className="text-xs font-medium text-[#4B5563] mb-2">Kies spoor</p>
+                      <p className="text-xs font-medium text-[#4B5563] mb-2">
+                        {isEn ? 'Choose lane' : 'Kies spoor'}
+                      </p>
                       <div className="flex flex-wrap gap-2">
                         {laneInputs.map((l) => {
                           const existing = activeModalMeeting?.lanesByNum.get(l.lane);
@@ -1477,7 +1608,9 @@ export function TracksAndTestsSection({
                                   : 'border-[#D0D5DD] bg-white hover:bg-[#F9FAFB] text-[#111827]'
                               }`}
                             >
-                              <span>Spoor {l.lane}</span>
+                              <span>
+                                {laneWord} {l.lane}
+                              </span>
                               {existing && (
                                 <span
                                   className={`text-[10px] ${
@@ -1499,7 +1632,7 @@ export function TracksAndTestsSection({
                           htmlFor="single-best"
                           className="block text-xs font-medium text-[#4B5563] mb-1"
                         >
-                          Beste tijd (s) *
+                          {isEn ? 'Best lap (s) *' : 'Beste tijd (s) *'}
                         </label>
                         <input
                           id="single-best"
@@ -1524,7 +1657,7 @@ export function TracksAndTestsSection({
                           htmlFor="single-avg"
                           className="block text-xs font-medium text-[#4B5563] mb-1"
                         >
-                          Gem. tijd (s)
+                          {isEn ? 'Avg. lap (s)' : 'Gem. tijd (s)'}
                         </label>
                         <input
                           id="single-avg"
@@ -1573,13 +1706,19 @@ export function TracksAndTestsSection({
                           htmlFor="single-note"
                           className="block text-xs font-medium text-[#4B5563] mb-1"
                         >
-                          Opmerking bij spoor {singleLaneObj.lane}
+                          {isEn
+                            ? `Note for lane ${singleLaneObj.lane}`
+                            : `Opmerking bij spoor ${singleLaneObj.lane}`}
                         </label>
                         <input
                           id="single-note"
                           type="text"
                           maxLength={120}
-                          placeholder="Bijv. veel grip, lichte drift in bocht 3..."
+                          placeholder={
+                            isEn
+                              ? 'E.g. strong grip, slight drift in turn 3...'
+                              : 'Bijv. veel grip, lichte drift in bocht 3...'
+                          }
                           value={singleLaneObj.note}
                           onChange={(e) =>
                             updateLaneField(singleLaneObj.lane, 'note', e.target.value)
@@ -1592,11 +1731,11 @@ export function TracksAndTestsSection({
                 ) : (
                   <div>
                     <div className="hidden sm:grid grid-cols-12 gap-2 px-2.5 pb-1.5 text-[11px] font-medium text-[#6B7280]">
-                      <div className="col-span-2">Spoor</div>
-                      <div className="col-span-3">Beste tijd (s)</div>
-                      <div className="col-span-2">Gem. tijd (s)</div>
+                      <div className="col-span-2">{laneWord}</div>
+                      <div className="col-span-3">{isEn ? 'Best lap (s)' : 'Beste tijd (s)'}</div>
+                      <div className="col-span-2">{isEn ? 'Avg. lap (s)' : 'Gem. tijd (s)'}</div>
                       <div className="col-span-2">Deslots</div>
-                      <div className="col-span-3">Opmerking</div>
+                      <div className="col-span-3">{isEn ? 'Note' : 'Opmerking'}</div>
                     </div>
 
                     <div className="space-y-2">
@@ -1606,7 +1745,7 @@ export function TracksAndTestsSection({
                           className="grid grid-cols-12 gap-2 items-center bg-[#F9FAFB] border border-[#E4E7EC] rounded-lg p-2.5"
                         >
                           <div className="col-span-3 sm:col-span-2 text-xs font-mono font-semibold text-[#111827] pl-1">
-                            Spoor {lane.lane}
+                            {laneWord} {lane.lane}
                           </div>
                           <div className="col-span-4 sm:col-span-3">
                             <input
@@ -1614,8 +1753,12 @@ export function TracksAndTestsSection({
                               step="0.001"
                               min="0.5"
                               max="300"
-                              aria-label={`Beste tijd spoor ${lane.lane}`}
-                              placeholder="Beste (s)"
+                              aria-label={
+                                isEn
+                                  ? `Best lap lane ${lane.lane}`
+                                  : `Beste tijd spoor ${lane.lane}`
+                              }
+                              placeholder={isEn ? 'Best (s)' : 'Beste (s)'}
                               value={lane.bestLapSec || ''}
                               onChange={(e) =>
                                 updateLaneField(
@@ -1633,8 +1776,12 @@ export function TracksAndTestsSection({
                               step="0.001"
                               min="0"
                               max="300"
-                              aria-label={`Gemiddelde tijd spoor ${lane.lane}`}
-                              placeholder="Gem. (s)"
+                              aria-label={
+                                isEn
+                                  ? `Average lap lane ${lane.lane}`
+                                  : `Gemiddelde tijd spoor ${lane.lane}`
+                              }
+                              placeholder={isEn ? 'Avg. (s)' : 'Gem. (s)'}
                               value={lane.avgLapSec || ''}
                               onChange={(e) =>
                                 updateLaneField(
@@ -1651,8 +1798,8 @@ export function TracksAndTestsSection({
                               type="number"
                               min="0"
                               max="100"
-                              aria-label={`Deslots spoor ${lane.lane}`}
-                              placeholder="Uit"
+                              aria-label={`Deslots ${laneWord} ${lane.lane}`}
+                              placeholder={isEn ? 'Off' : 'Uit'}
                               value={lane.deslots || ''}
                               onChange={(e) =>
                                 updateLaneField(lane.lane, 'deslots', Number(e.target.value))
@@ -1664,8 +1811,10 @@ export function TracksAndTestsSection({
                             <input
                               type="text"
                               maxLength={120}
-                              aria-label={`Notitie spoor ${lane.lane}`}
-                              placeholder="Opmerking..."
+                              aria-label={
+                                isEn ? `Note lane ${lane.lane}` : `Notitie spoor ${lane.lane}`
+                              }
+                              placeholder={isEn ? 'Note...' : 'Opmerking...'}
                               value={lane.note}
                               onChange={(e) =>
                                 updateLaneField(lane.lane, 'note', e.target.value)
@@ -1680,9 +1829,9 @@ export function TracksAndTestsSection({
                 )}
 
                 <p className="text-[11px] text-[#6B7280]">
-                  Elke meting wordt los bewaard met een automatische snapshot van de huidige
-                  auto-afstelling en verschijnt automatisch samen met de andere sporen van deze
-                  meeting.
+                  {isEn
+                    ? 'Each entry is saved separately with an automatic snapshot of the current car setup and appears automatically alongside the other lanes of this meeting.'
+                    : 'Elke meting wordt los bewaard met een automatische snapshot van de huidige auto-afstelling en verschijnt automatisch samen met de andere sporen van deze meeting.'}
                 </p>
               </div>
 
@@ -1691,7 +1840,7 @@ export function TracksAndTestsSection({
                   htmlFor="test-notes"
                   className="block text-xs font-medium text-[#4B5563] mb-1"
                 >
-                  Algemene notitie (optioneel)
+                  {isEn ? 'General note (optional)' : 'Algemene notitie (optioneel)'}
                 </label>
                 <textarea
                   id="test-notes"
@@ -1699,7 +1848,11 @@ export function TracksAndTestsSection({
                   maxLength={500}
                   value={sessionNotes}
                   onChange={(e) => setSessionNotes(e.target.value)}
-                  placeholder="Bijv. baantemperatuur, banden geschuurd na ronde 20..."
+                  placeholder={
+                    isEn
+                      ? 'E.g. track temperature, tires trued after lap 20...'
+                      : 'Bijv. baantemperatuur, banden geschuurd na ronde 20...'
+                  }
                   className="w-full rounded-lg border border-[#D0D5DD] px-3 py-2 text-sm"
                 />
               </div>
@@ -1712,7 +1865,7 @@ export function TracksAndTestsSection({
                   onClick={() => setTestModalOpen(false)}
                   className="h-10 px-4 rounded-lg border border-[#D0D5DD] bg-white text-sm font-medium text-[#111827] cursor-pointer"
                 >
-                  Annuleren
+                  {isEn ? 'Cancel' : 'Annuleren'}
                 </button>
                 <button
                   type="submit"
@@ -1720,12 +1873,20 @@ export function TracksAndTestsSection({
                   className="h-10 px-5 rounded-lg bg-[#C81E24] hover:bg-[#A6161C] text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
                 >
                   {savingTest
-                    ? 'Opslaan...'
+                    ? isEn
+                      ? 'Saving...'
+                      : 'Opslaan...'
                     : editingSession
-                      ? 'Wijzigingen opslaan'
+                      ? isEn
+                        ? 'Save changes'
+                        : 'Wijzigingen opslaan'
                       : entryMode === 'single'
-                        ? `Spoor ${activeSingleLane} opslaan`
-                        : 'Testsessie opslaan'}
+                        ? isEn
+                          ? `Save lane ${activeSingleLane}`
+                          : `Spoor ${activeSingleLane} opslaan`
+                        : isEn
+                          ? 'Save test session'
+                          : 'Testsessie opslaan'}
                 </button>
               </div>
             </form>

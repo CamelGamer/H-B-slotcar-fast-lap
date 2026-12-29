@@ -1,3 +1,5 @@
+import { getActiveLang, type Language } from './i18n';
+
 export interface BenchCalcInput {
   rearTireDiameterMm: number;
   pinionTeeth: number;
@@ -134,9 +136,12 @@ export function calculateBenchMetrics(input: BenchCalcInput): BenchCalcResult {
   const timeTo5mSec = solveTimeForDistance(effectiveSpeedMs, tauSec, 5);
   const trackCharacter = classifyTrackCharacter(revsPerMeter);
 
+  const lang = getActiveLang();
   const formulaPreview = isBenchValid
     ? `${formatNum(benchRollerRpm, 0)} × ${formatNum(rollerDiameter, 1)} / ${formatNum(rearTire, 1)} × ${gear} / ${pinion} = ${formatNum(measuredMotorRpm, 0)} RPM`
-    : `Vul een H&B Bench wiel/roller RPM in om de motor-RPM te berekenen`;
+    : lang === 'en'
+      ? 'Enter an H&B Bench wheel/roller RPM to calculate motor RPM'
+      : 'Vul een H&B Bench wiel/roller RPM in om de motor-RPM te berekenen';
 
   return {
     gearRatio,
@@ -278,24 +283,26 @@ export function findCrossoverDistance(
   return null;
 }
 
-export function formatNum(val: number, decimals = 1): string {
+export function formatNum(val: number, decimals = 1, langOverride?: Language): string {
   if (!Number.isFinite(val)) return '—';
-  return new Intl.NumberFormat('nl-NL', {
+  const locale = (langOverride ?? getActiveLang()) === 'en' ? 'en-US' : 'nl-NL';
+  return new Intl.NumberFormat(locale, {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
   }).format(val);
 }
 
-export function formatLapTime(sec: number): string {
+export function formatLapTime(sec: number, langOverride?: Language): string {
   if (!Number.isFinite(sec) || sec <= 0) return '—';
-  return `${formatNum(sec, 3)} s`;
+  return `${formatNum(sec, 3, langOverride)} s`;
 }
 
-export function formatDelta(deltaSec: number): string {
+export function formatDelta(deltaSec: number, langOverride?: Language): string {
   if (!Number.isFinite(deltaSec)) return '—';
-  if (Math.abs(deltaSec) < 0.0005) return '0,000 s';
+  const lang = langOverride ?? getActiveLang();
+  if (Math.abs(deltaSec) < 0.0005) return lang === 'en' ? '0.000 s' : '0,000 s';
   const sign = deltaSec > 0 ? '+' : '−';
-  return `${sign}${formatNum(Math.abs(deltaSec), 3)} s`;
+  return `${sign}${formatNum(Math.abs(deltaSec), 3, lang)} s`;
 }
 
 export function clamp(val: number, min: number, max: number): number {

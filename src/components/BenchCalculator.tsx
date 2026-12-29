@@ -10,6 +10,7 @@ import {
   round,
   type AccelCurvePoint,
 } from '../utils/calculations';
+import { useLanguage } from '../utils/i18n';
 
 interface BenchCalculatorProps {
   cars: Car[];
@@ -72,6 +73,7 @@ export function BenchCalculator({
   onSaveBenchToCar,
   onCreateCarFromBench,
 }: BenchCalculatorProps) {
+  const { lang, isEn, tEnum } = useLanguage();
   const [selectedCarId, setSelectedCarId] = useState<string>(cars[0]?.id ?? '');
   const [compareCarId, setCompareCarId] = useState<string>(cars[1]?.id ?? '');
   const [rearTireDiameterMm, setRearTireDiameterMm] = useState<number>(
@@ -108,10 +110,14 @@ export function BenchCalculator({
     Math.max(0, Number(bodyWeightGrams) || 0) + Math.max(0, Number(chassisWeightGrams) || 0),
     1
   );
-  const bodySharePct = carWeightGrams > 0 ? (Math.max(0, bodyWeightGrams) / carWeightGrams) * 100 : 0;
+  const bodySharePct =
+    carWeightGrams > 0 ? (Math.max(0, bodyWeightGrams) / carWeightGrams) * 100 : 0;
 
   const selectedCar = cars.find((c) => c.id === selectedCarId) ?? null;
   const compareCar = cars.find((c) => c.id === compareCarId && c.id !== selectedCarId) ?? null;
+
+  const speedUnit = isEn ? 'km/h' : 'km/u';
+  const revUnit = isEn ? 'rev/m' : 'omw/m';
 
   const handleSelectCar = (carId: string) => {
     setSelectedCarId(carId);
@@ -168,6 +174,13 @@ export function BenchCalculator({
   const metrics = useMemo(() => calculateBenchMetrics(calcInput), [calcInput]);
   const matrix = useMemo(() => buildGearingMatrix(calcInput), [calcInput]);
 
+  // Formula preview recomputed on language switch
+  const formulaPreview = metrics.isBenchValid
+    ? `${formatNum(benchRollerRpm, 0, lang)} × ${formatNum(rollerDiameterMm, 1, lang)} / ${formatNum(rearTireDiameterMm, 1, lang)} × ${gearTeeth} / ${pinionTeeth} = ${formatNum(metrics.measuredMotorRpm, 0, lang)} RPM`
+    : isEn
+      ? 'Enter an H&B Bench wheel/roller RPM to calculate motor RPM'
+      : 'Vul een H&B Bench wiel/roller RPM in om de motor-RPM te berekenen';
+
   // Comparison curves: either another saved car OR -1T / +1T pinion alternatives
   const shorterPinionMetrics = useMemo(() => {
     const p = Math.max(5, Math.round(pinionTeeth) - 1);
@@ -222,11 +235,15 @@ export function BenchCalculator({
       return {
         maxV,
         crossoverLabel: crossover
-          ? `Inhaalpunt tussen beide auto's na ca. ${formatNum(crossover, 1)} m`
+          ? isEn
+            ? `Crossover between both cars at approx. ${formatNum(crossover, 1, lang)} m`
+            : `Inhaalpunt tussen beide auto's na ca. ${formatNum(crossover, 1, lang)} m`
           : null,
         lines: [
           {
-            label: selectedCar ? `${selectedCar.name} (${pinionTeeth}/${gearTeeth})` : `Huidig (${pinionTeeth}/${gearTeeth})`,
+            label: selectedCar
+              ? `${selectedCar.name} (${pinionTeeth}/${gearTeeth})`
+              : `${isEn ? 'Current' : 'Huidig'} (${pinionTeeth}/${gearTeeth})`,
             color: '#C81E24',
             dash: undefined,
             points: main,
@@ -274,13 +291,15 @@ export function BenchCalculator({
       maxV,
       crossoverLabel:
         pinionTeeth < 30 && crossover
-          ? `Pinion ${pinionTeeth + 1}T haalt ${pinionTeeth}T in na ca. ${formatNum(crossover, 1)} m`
+          ? isEn
+            ? `Pinion ${pinionTeeth + 1}T overtakes ${pinionTeeth}T at approx. ${formatNum(crossover, 1, lang)} m`
+            : `Pinion ${pinionTeeth + 1}T haalt ${pinionTeeth}T in na ca. ${formatNum(crossover, 1, lang)} m`
           : null,
       lines: [
         ...(pinionTeeth > 5
           ? [
               {
-                label: `Korter (${Math.max(5, Math.round(pinionTeeth) - 1)}/${gearTeeth})`,
+                label: `${isEn ? 'Shorter' : 'Korter'} (${Math.max(5, Math.round(pinionTeeth) - 1)}/${gearTeeth})`,
                 color: '#15803D',
                 dash: '5 4',
                 points: shorter,
@@ -290,7 +309,7 @@ export function BenchCalculator({
             ]
           : []),
         {
-          label: `Huidig (${pinionTeeth}/${gearTeeth})`,
+          label: `${isEn ? 'Current' : 'Huidig'} (${pinionTeeth}/${gearTeeth})`,
           color: '#C81E24',
           dash: undefined,
           points: main,
@@ -300,7 +319,7 @@ export function BenchCalculator({
         ...(pinionTeeth < 30
           ? [
               {
-                label: `Langer (${Math.min(30, Math.round(pinionTeeth) + 1)}/${gearTeeth})`,
+                label: `${isEn ? 'Taller' : 'Langer'} (${Math.min(30, Math.round(pinionTeeth) + 1)}/${gearTeeth})`,
                 color: '#374151',
                 dash: '5 4',
                 points: taller,
@@ -320,6 +339,8 @@ export function BenchCalculator({
     selectedCar,
     pinionTeeth,
     gearTeeth,
+    isEn,
+    lang,
   ]);
 
   const handleSaveToCar = async () => {
@@ -344,7 +365,11 @@ export function BenchCalculator({
       if (rollerDiameterMm !== defaultRollerDiameterMm) {
         await onUpdateDefaultRoller(rollerDiameterMm);
       }
-      setSavedNotice(`Meting opgeslagen bij ${selectedCar.name}`);
+      setSavedNotice(
+        isEn
+          ? `Reading saved to ${selectedCar.name}`
+          : `Meting opgeslagen bij ${selectedCar.name}`
+      );
     } finally {
       setSaving(false);
     }
@@ -359,12 +384,20 @@ export function BenchCalculator({
         : 'text-[#C81E24]';
 
   const indexLabel = !metrics.isBenchValid
-    ? 'Geen bench RPM ingevuld'
+    ? isEn
+      ? 'No bench RPM entered'
+      : 'Geen bench RPM ingevuld'
     : metrics.indexPct >= 92
-      ? 'Uitstekende efficiëntie'
+      ? isEn
+        ? 'Excellent efficiency'
+        : 'Uitstekende efficiëntie'
       : metrics.indexPct >= 82
-        ? 'Normaal verlies / lichte weerstand'
-        : 'Opvallend laag — controleer slip, lagers of mesh';
+        ? isEn
+          ? 'Normal loss / light drag'
+          : 'Normaal verlies / lichte weerstand'
+        : isEn
+          ? 'Notably low — check slip, bearings, or mesh'
+          : 'Opvallend laag — controleer slip, lagers of mesh';
 
   const indexBarPct = metrics.isBenchValid
     ? Math.min(100, Math.max(0, (metrics.indexPct / 120) * 100))
@@ -380,11 +413,14 @@ export function BenchCalculator({
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-[#E4E7EC]">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-[#111827]">
-            H&amp;B Bench Snelheids- &amp; RPM-Calculator
+            {isEn
+              ? 'H&B Bench Speed & RPM Calculator'
+              : 'H&B Bench Snelheids- & RPM-Calculator'}
           </h1>
           <p className="text-sm text-[#4B5563] mt-1">
-            Bereken motor-RPM, snelheid in km/u én m/s, index en het acceleratieprofiel per
-            gear ratio.
+            {isEn
+              ? 'Calculate motor RPM, speed in km/h and m/s, index, and acceleration profile per gear ratio.'
+              : 'Bereken motor-RPM, snelheid in km/u én m/s, index en het acceleratieprofiel per gear ratio.'}
           </p>
         </div>
 
@@ -394,7 +430,7 @@ export function BenchCalculator({
               htmlFor="bench-car-select"
               className="text-xs font-medium text-[#4B5563] whitespace-nowrap"
             >
-              Auto laden:
+              {isEn ? 'Load car:' : 'Auto laden:'}
             </label>
             <select
               id="bench-car-select"
@@ -402,7 +438,7 @@ export function BenchCalculator({
               onChange={(e) => handleSelectCar(e.target.value)}
               className="h-10 rounded-lg border border-[#D0D5DD] bg-white px-3 text-sm text-[#111827] focus:outline-none focus:ring-2 focus:ring-[#C81E24]/25 focus:border-[#C81E24]"
             >
-              <option value="">Vrije berekening</option>
+              <option value="">{isEn ? 'Free calculation' : 'Vrije berekening'}</option>
               {cars.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.brand} — {c.name}
@@ -419,13 +455,18 @@ export function BenchCalculator({
         <section className="lg:col-span-5 bg-white border border-[#E4E7EC] rounded-xl p-6 space-y-5">
           <div className="flex items-center gap-2 pb-3 border-b border-[#E4E7EC]">
             <SlidersHorizontal className="w-4 h-4 text-[#C81E24]" />
-            <h2 className="text-sm font-semibold text-[#111827]">Invoergegevens</h2>
+            <h2 className="text-sm font-semibold text-[#111827]">
+              {isEn ? 'Input values' : 'Invoergegevens'}
+            </h2>
           </div>
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label htmlFor="rear-tire" className="block text-xs font-medium text-[#4B5563] mb-1.5">
-                Achterband Ø (mm)
+              <label
+                htmlFor="rear-tire"
+                className="block text-xs font-medium text-[#4B5563] mb-1.5"
+              >
+                {isEn ? 'Rear tire Ø (mm)' : 'Achterband Ø (mm)'}
               </label>
               <input
                 id="rear-tire"
@@ -440,8 +481,11 @@ export function BenchCalculator({
             </div>
 
             <div>
-              <label htmlFor="roller-diam" className="block text-xs font-medium text-[#4B5563] mb-1.5">
-                Bench roller Ø (mm)
+              <label
+                htmlFor="roller-diam"
+                className="block text-xs font-medium text-[#4B5563] mb-1.5"
+              >
+                {isEn ? 'Bench roller Ø (mm)' : 'Bench roller Ø (mm)'}
               </label>
               <input
                 id="roller-diam"
@@ -457,7 +501,7 @@ export function BenchCalculator({
 
             <div>
               <label htmlFor="pinion" className="block text-xs font-medium text-[#4B5563] mb-1.5">
-                Pinion (tanden)
+                {isEn ? 'Pinion (teeth)' : 'Pinion (tanden)'}
               </label>
               <input
                 id="pinion"
@@ -473,7 +517,7 @@ export function BenchCalculator({
 
             <div>
               <label htmlFor="gear" className="block text-xs font-medium text-[#4B5563] mb-1.5">
-                Tandwiel / Gear (tanden)
+                {isEn ? 'Spur / Crown gear (teeth)' : 'Tandwiel / Gear (tanden)'}
               </label>
               <input
                 id="gear"
@@ -489,8 +533,11 @@ export function BenchCalculator({
           </div>
 
           <div>
-            <label htmlFor="factory-rpm" className="block text-xs font-medium text-[#4B5563] mb-1.5">
-              Opgegeven motor RPM (fabriek)
+            <label
+              htmlFor="factory-rpm"
+              className="block text-xs font-medium text-[#4B5563] mb-1.5"
+            >
+              {isEn ? 'Rated motor RPM (factory)' : 'Opgegeven motor RPM (fabriek)'}
             </label>
             <input
               id="factory-rpm"
@@ -520,12 +567,15 @@ export function BenchCalculator({
             </div>
           </div>
 
-          {/* Body + Chassis Weight & Torque for acceleration comparison */}
+          {/* Body + Chassis Weight & Torque */}
           <div className="space-y-3 pt-3 border-t border-[#E4E7EC]">
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label htmlFor="body-weight-calc" className="block text-xs font-medium text-[#4B5563] mb-1.5">
-                  Body gewicht (g)
+                <label
+                  htmlFor="body-weight-calc"
+                  className="block text-xs font-medium text-[#4B5563] mb-1.5"
+                >
+                  {isEn ? 'Body weight (g)' : 'Body gewicht (g)'}
                 </label>
                 <input
                   id="body-weight-calc"
@@ -539,8 +589,11 @@ export function BenchCalculator({
                 />
               </div>
               <div>
-                <label htmlFor="chassis-weight-calc" className="block text-xs font-medium text-[#4B5563] mb-1.5">
-                  Chassis gewicht (g)
+                <label
+                  htmlFor="chassis-weight-calc"
+                  className="block text-xs font-medium text-[#4B5563] mb-1.5"
+                >
+                  {isEn ? 'Chassis weight (g)' : 'Chassis gewicht (g)'}
                 </label>
                 <input
                   id="chassis-weight-calc"
@@ -557,7 +610,9 @@ export function BenchCalculator({
 
             <div className="grid grid-cols-2 gap-4 items-end">
               <div className="bg-[#F9FAFB] border border-[#E4E7EC] rounded-lg px-3 py-2">
-                <p className="text-[11px] text-[#6B7280]">Totaal autogewicht</p>
+                <p className="text-[11px] text-[#6B7280]">
+                  {isEn ? 'Total car weight' : 'Totaal autogewicht'}
+                </p>
                 <p className="font-mono tabular-nums text-sm font-semibold text-[#111827]">
                   {formatNum(carWeightGrams, 1)} g
                   {carWeightGrams > 0 && (
@@ -568,8 +623,11 @@ export function BenchCalculator({
                 </p>
               </div>
               <div>
-                <label htmlFor="motor-torque" className="block text-xs font-medium text-[#4B5563] mb-1.5">
-                  Koppel schatting (g·cm)
+                <label
+                  htmlFor="motor-torque"
+                  className="block text-xs font-medium text-[#4B5563] mb-1.5"
+                >
+                  {isEn ? 'Torque estimate (g·cm)' : 'Koppel schatting (g·cm)'}
                 </label>
                 <input
                   id="motor-torque"
@@ -586,8 +644,13 @@ export function BenchCalculator({
           </div>
 
           <div className="pt-3 border-t border-[#E4E7EC]">
-            <label htmlFor="bench-rpm" className="block text-xs font-semibold text-[#111827] mb-1.5">
-              H&amp;B Bench uitkomst — Roller/Wiel RPM
+            <label
+              htmlFor="bench-rpm"
+              className="block text-xs font-semibold text-[#111827] mb-1.5"
+            >
+              {isEn
+                ? 'H&B Bench reading — Roller/Wheel RPM'
+                : 'H&B Bench uitkomst — Roller/Wiel RPM'}
             </label>
             <input
               id="bench-rpm"
@@ -595,15 +658,17 @@ export function BenchCalculator({
               step="1"
               min="0"
               max="40000"
-              placeholder="Bijv. 5143"
+              placeholder={isEn ? 'E.g. 5143' : 'Bijv. 5143'}
               value={benchRollerRpm || ''}
               onChange={(e) => setBenchRollerRpm(Number(e.target.value))}
               className="w-full h-12 rounded-lg border border-[#111827] bg-[#F9FAFB] px-3.5 font-mono tabular-nums text-lg font-semibold text-[#111827] focus:outline-none focus:ring-2 focus:ring-[#C81E24]/30 focus:border-[#C81E24]"
             />
             <p className="text-xs text-[#6B7280] mt-2 leading-relaxed">
-              Formule:{' '}
+              {isEn ? 'Formula:' : 'Formule:'}{' '}
               <span className="font-mono text-[#111827]">
-                Bench RPM × Ø roller ÷ Ø achterband × gear ÷ pinion
+                {isEn
+                  ? 'Bench RPM × roller Ø ÷ rear tire Ø × gear ÷ pinion'
+                  : 'Bench RPM × Ø roller ÷ Ø achterband × gear ÷ pinion'}
               </span>
             </p>
           </div>
@@ -617,7 +682,13 @@ export function BenchCalculator({
                 className="flex-1 inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg bg-[#C81E24] hover:bg-[#A6161C] text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60"
               >
                 <Save className="w-4 h-4" />
-                {saving ? 'Opslaan...' : `Opslaan bij ${selectedCar.name}`}
+                {saving
+                  ? isEn
+                    ? 'Saving...'
+                    : 'Opslaan...'
+                  : isEn
+                    ? `Save to ${selectedCar.name}`
+                    : `Opslaan bij ${selectedCar.name}`}
               </button>
             ) : (
               <button
@@ -636,7 +707,7 @@ export function BenchCalculator({
                 }
                 className="flex-1 inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg bg-[#C81E24] hover:bg-[#A6161C] text-white text-sm font-semibold transition-colors cursor-pointer"
               >
-                <span>Opslaan als nieuwe auto</span>
+                <span>{isEn ? 'Save as new car' : 'Opslaan als nieuwe auto'}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             )}
@@ -656,7 +727,9 @@ export function BenchCalculator({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pb-6 border-b border-[#E4E7EC]">
               <div>
                 <p className="text-xs font-medium text-[#6B7280] mb-1">
-                  Werkelijke Motor-RPM (H&amp;B Bench)
+                  {isEn
+                    ? 'Measured Motor RPM (H&B Bench)'
+                    : 'Werkelijke Motor-RPM (H&B Bench)'}
                 </p>
                 <p className="text-4xl font-bold font-mono tabular-nums text-[#111827]">
                   {metrics.isBenchValid ? formatNum(metrics.measuredMotorRpm, 0) : '—'}
@@ -664,14 +737,16 @@ export function BenchCalculator({
                 </p>
                 <p className="text-xs font-mono tabular-nums text-[#4B5563] mt-2">
                   {metrics.isBenchValid
-                    ? `${metrics.rpmDiff >= 0 ? '+' : '−'}${formatNum(Math.abs(metrics.rpmDiff), 0)} RPM t.o.v. opgave`
-                    : 'Vul Bench RPM in'}
+                    ? `${metrics.rpmDiff >= 0 ? '+' : '−'}${formatNum(Math.abs(metrics.rpmDiff), 0)} RPM ${isEn ? 'vs. rated' : 't.o.v. opgave'}`
+                    : isEn
+                      ? 'Enter Bench RPM'
+                      : 'Vul Bench RPM in'}
                 </p>
               </div>
 
               <div className="sm:text-right">
                 <p className="text-xs font-medium text-[#6B7280] mb-1">
-                  Index t.o.v. theorie
+                  {isEn ? 'Index vs. theoretical' : 'Index t.o.v. theorie'}
                 </p>
                 <p className={`text-4xl font-bold font-mono tabular-nums ${indexColorClass}`}>
                   {metrics.isBenchValid ? `${formatNum(metrics.indexPct, 1)}%` : '—'}
@@ -684,8 +759,8 @@ export function BenchCalculator({
             <div className="py-5 border-b border-[#E4E7EC]">
               <div className="flex items-center justify-between text-xs text-[#6B7280] font-mono tabular-nums mb-2">
                 <span>0%</span>
-                <span>82% grens</span>
-                <span>100% fabriek</span>
+                <span>{isEn ? '82% floor' : '82% grens'}</span>
+                <span>{isEn ? '100% rated' : '100% fabriek'}</span>
                 <span>120%</span>
               </div>
               <div className="relative h-2.5 bg-[#E5E7EB] rounded-full overflow-hidden">
@@ -708,39 +783,46 @@ export function BenchCalculator({
                 />
               </div>
               <p className="mt-3 text-xs font-mono tabular-nums text-[#4B5563]">
-                {metrics.formulaPreview}
+                {formulaPreview}
               </p>
             </div>
 
-            {/* Secondary Metrics Grid — now with m/s AND acceleration! */}
+            {/* Secondary Metrics Grid */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-5 pt-6 pb-6 border-b border-[#E4E7EC]">
               <div>
-                <p className="text-xs text-[#6B7280] mb-1">Theoretische snelheid</p>
+                <p className="text-xs text-[#6B7280] mb-1">
+                  {isEn ? 'Theoretical speed' : 'Theoretische snelheid'}
+                </p>
                 <p className="text-lg font-semibold font-mono tabular-nums text-[#111827]">
                   {formatNum(metrics.theoreticalSpeedMs, 2)} m/s
                 </p>
                 <p className="text-[11px] font-mono tabular-nums text-[#6B7280]">
-                  {formatNum(metrics.theoreticalSpeedKmh, 2)} km/u · {formatNum(metrics.theoreticalScaleSpeedKmh, 0)} (1:32)
+                  {formatNum(metrics.theoreticalSpeedKmh, 2)} {speedUnit} ·{' '}
+                  {formatNum(metrics.theoreticalScaleSpeedKmh, 0)} (1:32)
                 </p>
               </div>
               <div>
-                <p className="text-xs text-[#6B7280] mb-1">H&amp;B Gemeten</p>
+                <p className="text-xs text-[#6B7280] mb-1">
+                  {isEn ? 'H&B Measured' : 'H&B Gemeten'}
+                </p>
                 <p className="text-lg font-semibold font-mono tabular-nums text-[#111827]">
                   {metrics.isBenchValid ? `${formatNum(metrics.measuredSpeedMs, 2)} m/s` : '—'}
                 </p>
                 <p className="text-[11px] font-mono tabular-nums text-[#6B7280]">
                   {metrics.isBenchValid
-                    ? `${formatNum(metrics.measuredSpeedKmh, 2)} km/u · ${metrics.speedDiffMs >= 0 ? '+' : '−'}${formatNum(Math.abs(metrics.speedDiffMs), 2)} m/s`
+                    ? `${formatNum(metrics.measuredSpeedKmh, 2)} ${speedUnit} · ${metrics.speedDiffMs >= 0 ? '+' : '−'}${formatNum(Math.abs(metrics.speedDiffMs), 2)} m/s`
                     : '—'}
                 </p>
               </div>
               <div>
-                <p className="text-xs text-[#6B7280] mb-1">Overbrenging</p>
+                <p className="text-xs text-[#6B7280] mb-1">
+                  {isEn ? 'Gear ratio' : 'Overbrenging'}
+                </p>
                 <p className="text-lg font-semibold font-mono tabular-nums text-[#111827]">
                   {formatNum(metrics.gearRatio, 2)} : 1
                 </p>
                 <p className="text-[11px] font-mono tabular-nums text-[#6B7280]">
-                  Wiel {formatNum(metrics.theoreticalWheelRpm, 0)} RPM
+                  {isEn ? 'Wheel' : 'Wiel'} {formatNum(metrics.theoreticalWheelRpm, 0)} RPM
                 </p>
               </div>
               <div>
@@ -749,7 +831,7 @@ export function BenchCalculator({
                   {formatNum(metrics.rolloutMmPerRev, 2)} mm
                 </p>
                 <p className="text-[11px] font-mono tabular-nums text-[#6B7280]">
-                  Omtrek {formatNum(metrics.wheelCircumferenceMm, 1)} mm
+                  {isEn ? 'Circumf.' : 'Omtrek'} {formatNum(metrics.wheelCircumferenceMm, 1)} mm
                 </p>
               </div>
             </div>
@@ -757,20 +839,27 @@ export function BenchCalculator({
             {/* Acceleration & Sprint Summary */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-4 pt-5">
               <div>
-                <p className="text-xs text-[#6B7280] mb-1">Acceleratie (indicatief)</p>
+                <p className="text-xs text-[#6B7280] mb-1">
+                  {isEn ? 'Acceleration (est.)' : 'Acceleratie (indicatief)'}
+                </p>
                 <p className="text-lg font-bold font-mono tabular-nums text-[#C81E24]">
                   {formatNum(metrics.accelMs2, 1)} m/s²
                 </p>
                 <p className="text-[11px] text-[#6B7280]">
-                  {formatNum(metrics.accelMs2 / 9.81, 2)} G startkracht
+                  {formatNum(metrics.accelMs2 / 9.81, 2)} G{' '}
+                  {isEn ? 'launch force' : 'startkracht'}
                 </p>
               </div>
               <div>
-                <p className="text-xs text-[#6B7280] mb-1">Trekkracht-hefboom</p>
+                <p className="text-xs text-[#6B7280] mb-1">
+                  {isEn ? 'Drive leverage' : 'Trekkracht-hefboom'}
+                </p>
                 <p className="text-lg font-semibold font-mono tabular-nums text-[#111827]">
                   {formatNum(metrics.revsPerMeter, 1)}
                 </p>
-                <p className="text-[11px] text-[#6B7280]">motoromw. per meter</p>
+                <p className="text-[11px] text-[#6B7280]">
+                  {isEn ? 'motor rev per meter' : 'motoromw. per meter'}
+                </p>
               </div>
               <div>
                 <p className="text-xs text-[#6B7280] mb-1">Sprint 0–3 m / 0–5 m</p>
@@ -778,20 +867,29 @@ export function BenchCalculator({
                   {formatNum(metrics.timeTo3mSec, 2)} s
                 </p>
                 <p className="text-[11px] font-mono tabular-nums text-[#6B7280]">
-                  5 m: {formatNum(metrics.timeTo5mSec, 2)} s · 80%: {formatNum(metrics.timeTo80PctSec, 2)} s
+                  5 m: {formatNum(metrics.timeTo5mSec, 2)} s · 80%:{' '}
+                  {formatNum(metrics.timeTo80PctSec, 2)} s
                 </p>
               </div>
               <div>
-                <p className="text-xs text-[#6B7280] mb-1">Baankarakter</p>
+                <p className="text-xs text-[#6B7280] mb-1">
+                  {isEn ? 'Track character' : 'Baankarakter'}
+                </p>
                 <p className="text-sm font-semibold text-[#111827] leading-snug mt-0.5">
-                  {metrics.trackCharacter}
+                  {tEnum(metrics.trackCharacter)}
                 </p>
                 <p className="text-[11px] text-[#6B7280] mt-0.5">
                   {metrics.revsPerMeter >= 52
-                    ? 'Veel koppel & motorrem'
+                    ? isEn
+                      ? 'Strong torque & braking'
+                      : 'Veel koppel & motorrem'
                     : metrics.revsPerMeter <= 41
-                      ? 'Hoge topsnelheid'
-                      : 'Balans trekkracht & top'}
+                      ? isEn
+                        ? 'High top speed'
+                        : 'Hoge topsnelheid'
+                      : isEn
+                        ? 'Balanced punch & top speed'
+                        : 'Balans trekkracht & top'}
                 </p>
               </div>
             </div>
@@ -802,17 +900,23 @@ export function BenchCalculator({
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h2 className="text-sm font-semibold text-[#111827]">
-                  Acceleratiecurve (0 – 6 meter)
+                  {isEn
+                    ? 'Acceleration curve (0 – 6 meters)'
+                    : 'Acceleratiecurve (0 – 6 meter)'}
                 </h2>
                 <p className="text-xs text-[#6B7280] mt-0.5">
-                  Vergelijk hoe snelheid (m/s) opbouwt op een kort recht stuk versus een lang recht
-                  stuk.
+                  {isEn
+                    ? 'Compare how speed (m/s) builds on a short straight versus a long straight.'
+                    : 'Vergelijk hoe snelheid (m/s) opbouwt op een kort recht stuk versus een lang recht stuk.'}
                 </p>
               </div>
               {cars.length >= 2 && (
                 <div className="flex items-center gap-2 shrink-0">
-                  <label htmlFor="curve-compare" className="text-[11px] text-[#6B7280] whitespace-nowrap">
-                    Vergelijk met:
+                  <label
+                    htmlFor="curve-compare"
+                    className="text-[11px] text-[#6B7280] whitespace-nowrap"
+                  >
+                    {isEn ? 'Compare with:' : 'Vergelijk met:'}
                   </label>
                   <select
                     id="curve-compare"
@@ -820,7 +924,7 @@ export function BenchCalculator({
                     onChange={(e) => setCompareCarId(e.target.value)}
                     className="h-8 rounded-lg border border-[#D0D5DD] bg-white px-2.5 text-xs text-[#111827]"
                   >
-                    <option value="">±1 tand pinion</option>
+                    <option value="">{isEn ? '±1 tooth pinion' : '±1 tand pinion'}</option>
                     {cars
                       .filter((c) => c.id !== selectedCarId)
                       .map((c) => (
@@ -838,9 +942,12 @@ export function BenchCalculator({
                 viewBox={`0 0 ${CHART_W} ${CHART_H}`}
                 className="w-full h-auto min-w-[420px]"
                 role="img"
-                aria-label="Acceleratiecurve in meter per seconde over 6 meter"
+                aria-label={
+                  isEn
+                    ? 'Acceleration curve in meters per second over 6 meters'
+                    : 'Acceleratiecurve in meter per seconde over 6 meter'
+                }
               >
-                {/* Gridlines */}
                 {yTicks.map((val, idx) => {
                   const y = PAD_T + innerH - (val / curveSeries.maxV) * innerH;
                   return (
@@ -891,7 +998,6 @@ export function BenchCalculator({
                   );
                 })}
 
-                {/* Axis label */}
                 <text
                   x={12}
                   y={PAD_T + innerH / 2}
@@ -902,7 +1008,6 @@ export function BenchCalculator({
                   m/s
                 </text>
 
-                {/* Curves */}
                 {curveSeries.lines.map((line) => (
                   <path
                     key={line.label}
@@ -939,9 +1044,9 @@ export function BenchCalculator({
               )}
             </div>
             <p className="text-[11px] text-[#6B7280]">
-              Acceleratie is een berekende vergelijkingswaarde op basis van overbrenging,
-              banddiameter, gewicht ({formatNum(carWeightGrams, 0)} g), koppel (
-              {formatNum(motorTorqueGcm, 0)} g·cm) en H&amp;B index.
+              {isEn
+                ? `Acceleration is an estimated comparison value based on gearing, tire diameter, weight (${formatNum(carWeightGrams, 0)} g), torque (${formatNum(motorTorqueGcm, 0)} g·cm), and H&B index.`
+                : `Acceleratie is een berekende vergelijkingswaarde op basis van overbrenging, banddiameter, gewicht (${formatNum(carWeightGrams, 0)} g), koppel (${formatNum(motorTorqueGcm, 0)} g·cm) en H&B index.`}
             </p>
           </div>
 
@@ -950,15 +1055,24 @@ export function BenchCalculator({
             <div className="px-6 py-4 border-b border-[#E4E7EC] flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-sm font-semibold text-[#111827]">
-                  Tandwiel- &amp; Pinion Verhoudingsmatrix
+                  {isEn
+                    ? 'Gear & Pinion Ratio Matrix'
+                    : 'Tandwiel- & Pinion Verhoudingsmatrix'}
                 </h2>
                 <p className="text-xs text-[#6B7280] mt-0.5">
-                  Klik op een combinatie om direct snelheid (m/s &amp; km/u) en acceleratie (m/s²)
-                  door te rekenen.
+                  {isEn
+                    ? `Click any combination to recalculate speed (m/s & ${speedUnit}) and acceleration (m/s²).`
+                    : 'Klik op een combinatie om direct snelheid (m/s & km/u) en acceleratie (m/s²) door te rekenen.'}
                 </p>
               </div>
               <span className="text-xs text-[#6B7280] font-mono tabular-nums">
-                {metrics.isBenchValid ? 'Met H&B index' : 'Theoretisch'}
+                {metrics.isBenchValid
+                  ? isEn
+                    ? 'With H&B index'
+                    : 'Met H&B index'
+                  : isEn
+                    ? 'Theoretical'
+                    : 'Theoretisch'}
               </span>
             </div>
 
@@ -1009,18 +1123,19 @@ export function BenchCalculator({
                               )}{' '}
                               m/s
                               <span className="font-normal text-[#6B7280] ml-1.5">
-                                ({formatNum(
+                                (
+                                {formatNum(
                                   metrics.isBenchValid
                                     ? cell.estimatedBenchSpeedKmh
                                     : cell.speedKmh,
                                   1
                                 )}{' '}
-                                km/u)
+                                {speedUnit})
                               </span>
                             </div>
                             <div className="font-mono tabular-nums text-[11px] text-[#6B7280]">
                               {formatNum(cell.accelMs2, 1)} m/s² · {formatNum(cell.revsPerMeter, 1)}{' '}
-                              omw/m · {formatNum(cell.rollout, 1)} mm
+                              {revUnit} · {formatNum(cell.rollout, 1)} mm
                             </div>
                           </button>
                         </td>

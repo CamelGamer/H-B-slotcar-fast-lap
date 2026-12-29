@@ -23,6 +23,7 @@ import {
   type Track,
 } from '../types';
 import { calculateBenchMetrics, formatNum, round } from '../utils/calculations';
+import { useLanguage } from '../utils/i18n';
 import { generateCarTrackAdvice } from '../utils/setupAdvisor';
 
 interface GarageSectionProps {
@@ -86,6 +87,7 @@ export function GarageSection({
   onSaveCar,
   onDeleteCar,
 }: GarageSectionProps) {
+  const { lang, isEn, tEnum } = useLanguage();
   const [searchQuery, setSearchQuery] = useState('');
   const [podFilter, setPodFilter] = useState<'Alle' | PodType>('Alle');
   const [editorOpen, setEditorOpen] = useState(false);
@@ -200,7 +202,7 @@ export function GarageSection({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.name.trim()) {
-      setFormError('Vul een autonaam in.');
+      setFormError(isEn ? 'Enter a car name.' : 'Vul een autonaam in.');
       return;
     }
     const finalBrand =
@@ -226,7 +228,9 @@ export function GarageSection({
       );
       setEditorOpen(false);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Opslaan mislukt.');
+      setFormError(
+        err instanceof Error ? err.message : isEn ? 'Failed to save.' : 'Opslaan mislukt.'
+      );
     } finally {
       setSaving(false);
     }
@@ -236,17 +240,21 @@ export function GarageSection({
   const adviceTrack = tracks.find((t) => t.id === adviceTrackId) ?? tracks[0] ?? null;
   const adviceList = useMemo(() => {
     if (!adviceCar || !adviceTrack) return [];
-    return generateCarTrackAdvice(adviceCar, adviceTrack, sessions);
-  }, [adviceCar, adviceTrack, sessions]);
+    return generateCarTrackAdvice(adviceCar, adviceTrack, sessions, lang);
+  }, [adviceCar, adviceTrack, sessions, lang]);
 
   return (
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 border-b border-[#E4E7EC]">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#111827]">Autodatabase (Garage)</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-[#111827]">
+            {isEn ? 'Car Database (Garage)' : 'Autodatabase (Garage)'}
+          </h1>
           <p className="text-sm text-[#4B5563] mt-1">
-            Beheer motorpods, tandwielen, banden, Magnet Marshal downforce, loodplaatsing en float.
+            {isEn
+              ? 'Manage motor pods, gearing, tires, Magnet Marshal downforce, ballast, and float.'
+              : 'Beheer motorpods, tandwielen, banden, Magnet Marshal downforce, loodplaatsing en float.'}
           </p>
         </div>
         <button
@@ -255,7 +263,7 @@ export function GarageSection({
           className="inline-flex items-center gap-2 h-10 px-4 rounded-lg bg-[#C81E24] hover:bg-[#A6161C] text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Plus className="w-4 h-4" />
-          Auto toevoegen
+          {isEn ? 'Add car' : 'Auto toevoegen'}
         </button>
       </div>
 
@@ -267,7 +275,11 @@ export function GarageSection({
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Zoek op naam, merk of bandtype..."
+            placeholder={
+              isEn
+                ? 'Search by name, brand, or tire...'
+                : 'Zoek op naam, merk of bandtype...'
+            }
             className="w-full h-10 pl-9 pr-3 rounded-lg border border-[#D0D5DD] bg-white text-sm text-[#111827] focus:outline-none focus:ring-2 focus:ring-[#C81E24]/25 focus:border-[#C81E24]"
           />
         </div>
@@ -283,7 +295,7 @@ export function GarageSection({
                   : 'text-[#4B5563] hover:text-[#111827]'
               }`}
             >
-              {pod}
+              {pod === 'Alle' ? (isEn ? 'All' : 'Alle') : pod}
             </button>
           ))}
         </div>
@@ -295,8 +307,12 @@ export function GarageSection({
           <div className="p-10 text-center">
             <p className="text-sm text-[#4B5563] mb-4">
               {cars.length === 0
-                ? 'Je hebt nog geen auto’s toegevoegd.'
-                : 'Geen auto’s gevonden met deze zoekopdracht.'}
+                ? isEn
+                  ? 'You have not added any cars yet.'
+                  : 'Je hebt nog geen auto’s toegevoegd.'
+                : isEn
+                  ? 'No cars match this search.'
+                  : 'Geen auto’s gevonden met deze zoekopdracht.'}
             </p>
             {cars.length === 0 && (
               <button
@@ -305,7 +321,7 @@ export function GarageSection({
                 className="inline-flex items-center gap-2 h-9 px-4 rounded-lg bg-[#C81E24] hover:bg-[#A6161C] text-white text-xs font-semibold cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
-                Eerste auto toevoegen
+                {isEn ? 'Add first car' : 'Eerste auto toevoegen'}
               </button>
             )}
           </div>
@@ -314,14 +330,22 @@ export function GarageSection({
             <table className="w-full text-sm border-collapse">
               <thead>
                 <tr className="bg-[#F9FAFB] border-b border-[#E4E7EC] text-xs text-[#6B7280]">
-                  <th className="py-3 px-5 text-left font-medium">Auto</th>
-                  <th className="py-3 px-3 text-left font-medium">Motorpod &amp; Ratio</th>
-                  <th className="py-3 px-3 text-left font-medium">Achterband</th>
-                  <th className="py-3 px-3 text-right font-medium">Magneet</th>
+                  <th className="py-3 px-5 text-left font-medium">{isEn ? 'Car' : 'Auto'}</th>
+                  <th className="py-3 px-3 text-left font-medium">
+                    {isEn ? 'Motor pod & Ratio' : 'Motorpod & Ratio'}
+                  </th>
+                  <th className="py-3 px-3 text-left font-medium">
+                    {isEn ? 'Rear tire' : 'Achterband'}
+                  </th>
+                  <th className="py-3 px-3 text-right font-medium">
+                    {isEn ? 'Magnet' : 'Magneet'}
+                  </th>
                   <th className="py-3 px-3 text-left font-medium">Float (Ch / Pod)</th>
                   <th className="py-3 px-3 text-right font-medium">H&amp;B Motor</th>
                   <th className="py-3 px-3 text-right font-medium">Index</th>
-                  <th className="py-3 px-5 text-right font-medium">Acties</th>
+                  <th className="py-3 px-5 text-right font-medium">
+                    {isEn ? 'Actions' : 'Acties'}
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -346,10 +370,12 @@ export function GarageSection({
                           {car.brand} · {formatNum(car.motorRpm, 0)} RPM
                         </div>
                         <div className="text-[11px] text-[#6B7280] mt-0.5">
-                          Lood: {car.ballastPlacement} · Voor: {car.frontWheelsContact}
+                          {isEn ? 'Ballast:' : 'Lood:'} {tEnum(car.ballastPlacement)} ·{' '}
+                          {isEn ? 'Front:' : 'Voor:'} {tEnum(car.frontWheelsContact)}
                           {car.weightGrams > 0 && (
                             <>
-                              {' '}· {formatNum(car.weightGrams, 1)} g
+                              {' '}
+                              · {formatNum(car.weightGrams, 1)} g
                               {(car.bodyWeightGrams ?? 0) + (car.chassisWeightGrams ?? 0) > 0 &&
                                 ` (${formatNum(car.bodyWeightGrams ?? 0, 1)}+${formatNum(car.chassisWeightGrams ?? 0, 1)})`}
                             </>
@@ -364,7 +390,8 @@ export function GarageSection({
                       </td>
                       <td className="py-3.5 px-3">
                         <div className="font-mono tabular-nums text-[#111827]">
-                          {formatNum(car.rearTireDiameterMm, 1)} × {formatNum(car.rearTireWidthMm, 1)} mm
+                          {formatNum(car.rearTireDiameterMm, 1)} ×{' '}
+                          {formatNum(car.rearTireWidthMm, 1)} mm
                         </div>
                         {car.rearTireCompound && (
                           <div className="text-xs text-[#6B7280] truncate max-w-[160px]">
@@ -376,13 +403,15 @@ export function GarageSection({
                         {car.magnetDownforceG} g
                       </td>
                       <td className="py-3.5 px-3 text-xs text-[#4B5563]">
-                        <div>Ch: {car.chassisFloat}</div>
-                        <div className="text-[#6B7280]">Pod: {car.podFloat}</div>
+                        <div>Ch: {tEnum(car.chassisFloat)}</div>
+                        <div className="text-[#6B7280]">Pod: {tEnum(car.podFloat)}</div>
                       </td>
                       <td className="py-3.5 px-3 text-right font-mono tabular-nums text-[#111827]">
                         {car.benchRollerRpm > 0 ? formatNum(car.benchMotorRpm, 0) : '—'}
                       </td>
-                      <td className={`py-3.5 px-3 text-right font-mono tabular-nums font-semibold ${idxClass}`}>
+                      <td
+                        className={`py-3.5 px-3 text-right font-mono tabular-nums font-semibold ${idxClass}`}
+                      >
                         {car.benchRollerRpm > 0 ? `${formatNum(car.benchIndexPct, 1)}%` : '—'}
                       </td>
                       <td className="py-3.5 px-5 text-right whitespace-nowrap">
@@ -393,13 +422,13 @@ export function GarageSection({
                               onClick={() => setAdviceCarId(car.id)}
                               className="px-2.5 py-1.5 text-xs font-medium text-[#111827] hover:bg-[#E5E7EB]/60 rounded-md transition-colors cursor-pointer"
                             >
-                              Advies
+                              {isEn ? 'Advice' : 'Advies'}
                             </button>
                           )}
                           <button
                             type="button"
                             onClick={() => openEdit(car)}
-                            aria-label={`Bewerk ${car.name}`}
+                            aria-label={isEn ? `Edit ${car.name}` : `Bewerk ${car.name}`}
                             className="p-1.5 text-[#4B5563] hover:text-[#111827] hover:bg-[#E5E7EB]/60 rounded-md transition-colors cursor-pointer"
                           >
                             <Edit3 className="w-4 h-4" />
@@ -414,21 +443,21 @@ export function GarageSection({
                                 }}
                                 className="px-2 py-1 text-xs font-semibold text-white bg-[#C81E24] rounded cursor-pointer"
                               >
-                                Wis
+                                {isEn ? 'Delete' : 'Wis'}
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setConfirmDeleteId(null)}
                                 className="px-2 py-1 text-xs text-[#4B5563] bg-[#F3F4F6] rounded cursor-pointer"
                               >
-                                Annuleer
+                                {isEn ? 'Cancel' : 'Annuleer'}
                               </button>
                             </div>
                           ) : (
                             <button
                               type="button"
                               onClick={() => setConfirmDeleteId(car.id)}
-                              aria-label={`Verwijder ${car.name}`}
+                              aria-label={isEn ? `Delete ${car.name}` : `Verwijder ${car.name}`}
                               className="p-1.5 text-[#6B7280] hover:text-[#C81E24] hover:bg-[#FEF2F2] rounded-md transition-colors cursor-pointer"
                             >
                               <Trash2 className="w-4 h-4" />
@@ -450,14 +479,16 @@ export function GarageSection({
         <section className="bg-white border border-[#E4E7EC] rounded-xl p-6 space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#E4E7EC]">
             <div>
-              <p className="text-xs text-[#6B7280]">Baanspecifiek Afsteladvies</p>
+              <p className="text-xs text-[#6B7280]">
+                {isEn ? 'Track-Specific Setup Advice' : 'Baanspecifiek Afsteladvies'}
+              </p>
               <h2 className="text-lg font-bold text-[#111827] mt-0.5">
                 {adviceCar.brand} {adviceCar.name}
               </h2>
             </div>
             <div className="flex items-center gap-2">
               <label htmlFor="advice-track" className="text-xs text-[#4B5563] whitespace-nowrap">
-                Voor baan:
+                {isEn ? 'For track:' : 'Voor baan:'}
               </label>
               <select
                 id="advice-track"
@@ -467,14 +498,14 @@ export function GarageSection({
               >
                 {tracks.map((t) => (
                   <option key={t.id} value={t.id}>
-                    {t.name} ({t.trackType})
+                    {t.name} ({tEnum(t.trackType)})
                   </option>
                 ))}
               </select>
               <button
                 type="button"
                 onClick={() => setAdviceCarId(null)}
-                aria-label="Sluit advies"
+                aria-label={isEn ? 'Close advice' : 'Sluit advies'}
                 className="p-1.5 text-[#6B7280] hover:text-[#111827] rounded-md hover:bg-[#F3F4F6] cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -484,7 +515,10 @@ export function GarageSection({
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {adviceList.map((item, i) => (
-              <div key={`${item.category}-${i}`} className="p-4 rounded-lg bg-[#F9FAFB] border border-[#E4E7EC]">
+              <div
+                key={`${item.category}-${i}`}
+                className="p-4 rounded-lg bg-[#F9FAFB] border border-[#E4E7EC]"
+              >
                 <div className="flex items-start gap-2.5">
                   {item.severity === 'ok' ? (
                     <CheckCircle2 className="w-4 h-4 text-[#15803D] shrink-0 mt-0.5" />
@@ -516,12 +550,18 @@ export function GarageSection({
           <div className="bg-white border border-[#E4E7EC] rounded-2xl w-full max-w-3xl max-h-[90vh] overflow-y-auto">
             <div className="sticky top-0 bg-white px-6 py-4 border-b border-[#E4E7EC] flex items-center justify-between z-10">
               <h2 id="car-modal-title" className="text-lg font-bold text-[#111827]">
-                {editingId ? 'Auto bewerken' : 'Nieuwe slotcar toevoegen'}
+                {editingId
+                  ? isEn
+                    ? 'Edit car'
+                    : 'Auto bewerken'
+                  : isEn
+                    ? 'Add new slotcar'
+                    : 'Nieuwe slotcar toevoegen'}
               </h2>
               <button
                 type="button"
                 onClick={() => setEditorOpen(false)}
-                aria-label="Sluiten"
+                aria-label={isEn ? 'Close' : 'Sluiten'}
                 className="p-2 text-[#6B7280] hover:text-[#111827] rounded-lg hover:bg-[#F3F4F6] cursor-pointer"
               >
                 <X className="w-5 h-5" />
@@ -532,23 +572,29 @@ export function GarageSection({
               {/* Basics */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="sm:col-span-2">
-                  <label htmlFor="car-name" className="block text-xs font-medium text-[#4B5563] mb-1">
-                    Auto naam *
+                  <label
+                    htmlFor="car-name"
+                    className="block text-xs font-medium text-[#4B5563] mb-1"
+                  >
+                    {isEn ? 'Car name *' : 'Auto naam *'}
                   </label>
                   <input
                     id="car-name"
                     type="text"
                     required
                     maxLength={80}
-                    placeholder="Bijv. Porsche 962C KH"
+                    placeholder={isEn ? 'E.g. Porsche 962C KH' : 'Bijv. Porsche 962C KH'}
                     value={form.name}
                     onChange={(e) => setForm({ ...form, name: e.target.value })}
                     className="w-full h-10 rounded-lg border border-[#D0D5DD] px-3 text-sm"
                   />
                 </div>
                 <div>
-                  <label htmlFor="car-brand" className="block text-xs font-medium text-[#4B5563] mb-1">
-                    Fabrikant
+                  <label
+                    htmlFor="car-brand"
+                    className="block text-xs font-medium text-[#4B5563] mb-1"
+                  >
+                    {isEn ? 'Manufacturer' : 'Fabrikant'}
                   </label>
                   <select
                     id="car-brand"
@@ -558,21 +604,24 @@ export function GarageSection({
                   >
                     {COMMON_BRANDS.map((b) => (
                       <option key={b} value={b}>
-                        {b}
+                        {tEnum(b)}
                       </option>
                     ))}
                   </select>
                 </div>
                 {form.brand === 'Overig' && (
                   <div className="sm:col-span-3">
-                    <label htmlFor="car-brand-custom" className="block text-xs font-medium text-[#4B5563] mb-1">
-                      Naam fabrikant
+                    <label
+                      htmlFor="car-brand-custom"
+                      className="block text-xs font-medium text-[#4B5563] mb-1"
+                    >
+                      {isEn ? 'Manufacturer name' : 'Naam fabrikant'}
                     </label>
                     <input
                       id="car-brand-custom"
                       type="text"
                       maxLength={50}
-                      placeholder="Bijv. Avant Slot"
+                      placeholder={isEn ? 'E.g. Avant Slot' : 'Bijv. Avant Slot'}
                       value={customBrand}
                       onChange={(e) => setCustomBrand(e.target.value)}
                       className="w-full h-10 rounded-lg border border-[#D0D5DD] px-3 text-sm"
@@ -583,11 +632,16 @@ export function GarageSection({
 
               {/* Drivetrain */}
               <div className="pt-4 border-t border-[#E4E7EC]">
-                <h3 className="text-xs font-semibold text-[#111827] mb-3">Aandrijving &amp; Achterbanden</h3>
+                <h3 className="text-xs font-semibold text-[#111827] mb-3">
+                  {isEn ? 'Drivetrain & Rear Tires' : 'Aandrijving & Achterbanden'}
+                </h3>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
                   <div>
-                    <label htmlFor="car-pod" className="block text-xs font-medium text-[#4B5563] mb-1">
-                      Type motorpod
+                    <label
+                      htmlFor="car-pod"
+                      className="block text-xs font-medium text-[#4B5563] mb-1"
+                    >
+                      {isEn ? 'Motor pod type' : 'Type motorpod'}
                     </label>
                     <select
                       id="car-pod"
@@ -603,8 +657,11 @@ export function GarageSection({
                     </select>
                   </div>
                   <div>
-                    <label htmlFor="car-rpm" className="block text-xs font-medium text-[#4B5563] mb-1">
-                      Motor RPM (fabriek)
+                    <label
+                      htmlFor="car-rpm"
+                      className="block text-xs font-medium text-[#4B5563] mb-1"
+                    >
+                      {isEn ? 'Motor RPM (rated)' : 'Motor RPM (fabriek)'}
                     </label>
                     <input
                       id="car-rpm"
@@ -618,8 +675,11 @@ export function GarageSection({
                     />
                   </div>
                   <div>
-                    <label htmlFor="car-pinion" className="block text-xs font-medium text-[#4B5563] mb-1">
-                      Pinion (tanden)
+                    <label
+                      htmlFor="car-pinion"
+                      className="block text-xs font-medium text-[#4B5563] mb-1"
+                    >
+                      {isEn ? 'Pinion (teeth)' : 'Pinion (tanden)'}
                     </label>
                     <input
                       id="car-pinion"
@@ -632,8 +692,11 @@ export function GarageSection({
                     />
                   </div>
                   <div>
-                    <label htmlFor="car-gear" className="block text-xs font-medium text-[#4B5563] mb-1">
-                      Tandwiel / Gear
+                    <label
+                      htmlFor="car-gear"
+                      className="block text-xs font-medium text-[#4B5563] mb-1"
+                    >
+                      {isEn ? 'Spur / Crown gear' : 'Tandwiel / Gear'}
                     </label>
                     <input
                       id="car-gear"
@@ -646,8 +709,11 @@ export function GarageSection({
                     />
                   </div>
                   <div>
-                    <label htmlFor="car-tire-d" className="block text-xs font-medium text-[#4B5563] mb-1">
-                      Achterband Ø (mm)
+                    <label
+                      htmlFor="car-tire-d"
+                      className="block text-xs font-medium text-[#4B5563] mb-1"
+                    >
+                      {isEn ? 'Rear tire Ø (mm)' : 'Achterband Ø (mm)'}
                     </label>
                     <input
                       id="car-tire-d"
@@ -663,8 +729,11 @@ export function GarageSection({
                     />
                   </div>
                   <div>
-                    <label htmlFor="car-tire-w" className="block text-xs font-medium text-[#4B5563] mb-1">
-                      Bandbreedte (mm)
+                    <label
+                      htmlFor="car-tire-w"
+                      className="block text-xs font-medium text-[#4B5563] mb-1"
+                    >
+                      {isEn ? 'Tire width (mm)' : 'Bandbreedte (mm)'}
                     </label>
                     <input
                       id="car-tire-w"
@@ -680,14 +749,23 @@ export function GarageSection({
                     />
                   </div>
                   <div className="col-span-2">
-                    <label htmlFor="car-tire-comp" className="block text-xs font-medium text-[#4B5563] mb-1">
-                      Bandcompound / type (optioneel)
+                    <label
+                      htmlFor="car-tire-comp"
+                      className="block text-xs font-medium text-[#4B5563] mb-1"
+                    >
+                      {isEn
+                        ? 'Tire compound / type (optional)'
+                        : 'Bandcompound / type (optioneel)'}
                     </label>
                     <input
                       id="car-tire-comp"
                       type="text"
                       maxLength={60}
-                      placeholder="Bijv. Slot.it C1 / NSR Supergrip"
+                      placeholder={
+                        isEn
+                          ? 'E.g. Slot.it C1 / NSR Supergrip'
+                          : 'Bijv. Slot.it C1 / NSR Supergrip'
+                      }
                       value={form.rearTireCompound}
                       onChange={(e) => setForm({ ...form, rearTireCompound: e.target.value })}
                       className="w-full h-10 rounded-lg border border-[#D0D5DD] px-3 text-sm"
@@ -699,12 +777,17 @@ export function GarageSection({
               {/* Chassis, Weight & Magnet */}
               <div className="pt-4 border-t border-[#E4E7EC]">
                 <h3 className="text-xs font-semibold text-[#111827] mb-3">
-                  Magneet, Lood &amp; Float-afstelling
+                  {isEn
+                    ? 'Magnet, Ballast & Float Setup'
+                    : 'Magneet, Lood & Float-afstelling'}
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div>
-                    <label htmlFor="car-mag" className="block text-xs font-medium text-[#4B5563] mb-1">
-                      Magnet Marshal (gram)
+                    <label
+                      htmlFor="car-mag"
+                      className="block text-xs font-medium text-[#4B5563] mb-1"
+                    >
+                      {isEn ? 'Magnet Marshal (grams)' : 'Magnet Marshal (gram)'}
                     </label>
                     <input
                       id="car-mag"
@@ -720,8 +803,11 @@ export function GarageSection({
                     />
                   </div>
                   <div>
-                    <label htmlFor="car-body-weight" className="block text-xs font-medium text-[#4B5563] mb-1">
-                      Body gewicht (g)
+                    <label
+                      htmlFor="car-body-weight"
+                      className="block text-xs font-medium text-[#4B5563] mb-1"
+                    >
+                      {isEn ? 'Body weight (g)' : 'Body gewicht (g)'}
                     </label>
                     <input
                       id="car-body-weight"
@@ -739,8 +825,11 @@ export function GarageSection({
                     />
                   </div>
                   <div>
-                    <label htmlFor="car-chassis-weight" className="block text-xs font-medium text-[#4B5563] mb-1">
-                      Chassis gewicht (g)
+                    <label
+                      htmlFor="car-chassis-weight"
+                      className="block text-xs font-medium text-[#4B5563] mb-1"
+                    >
+                      {isEn ? 'Chassis weight (g)' : 'Chassis gewicht (g)'}
                     </label>
                     <input
                       id="car-chassis-weight"
@@ -752,13 +841,19 @@ export function GarageSection({
                       onChange={(e) => {
                         const nextChassis = Number(e.target.value);
                         const nextTotal = round((form.bodyWeightGrams ?? 0) + nextChassis, 1);
-                        setForm({ ...form, chassisWeightGrams: nextChassis, weightGrams: nextTotal });
+                        setForm({
+                          ...form,
+                          chassisWeightGrams: nextChassis,
+                          weightGrams: nextTotal,
+                        });
                       }}
                       className="w-full h-10 rounded-lg border border-[#D0D5DD] px-3 text-sm font-mono tabular-nums"
                     />
                   </div>
                   <div className="bg-[#F9FAFB] border border-[#E4E7EC] rounded-lg px-3 py-2 flex flex-col justify-center">
-                    <span className="text-[11px] text-[#6B7280]">Totaal (body + chassis)</span>
+                    <span className="text-[11px] text-[#6B7280]">
+                      {isEn ? 'Total (body + chassis)' : 'Totaal (body + chassis)'}
+                    </span>
                     <span className="text-sm font-mono tabular-nums font-semibold text-[#111827]">
                       {formatNum(
                         (form.bodyWeightGrams ?? 0) + (form.chassisWeightGrams ?? 0) > 0
@@ -770,8 +865,11 @@ export function GarageSection({
                     </span>
                   </div>
                   <div>
-                    <label htmlFor="car-ballast" className="block text-xs font-medium text-[#4B5563] mb-1">
-                      Loodplaatsing / verdeling
+                    <label
+                      htmlFor="car-ballast"
+                      className="block text-xs font-medium text-[#4B5563] mb-1"
+                    >
+                      {isEn ? 'Ballast placement' : 'Loodplaatsing / verdeling'}
                     </label>
                     <select
                       id="car-ballast"
@@ -786,14 +884,17 @@ export function GarageSection({
                     >
                       {BALLAST_PLACEMENTS.map((b) => (
                         <option key={b} value={b}>
-                          {b}
+                          {tEnum(b)}
                         </option>
                       ))}
                     </select>
                   </div>
                   <div>
-                    <label htmlFor="car-cfloat" className="block text-xs font-medium text-[#4B5563] mb-1">
-                      Chassis schroeven (float)
+                    <label
+                      htmlFor="car-cfloat"
+                      className="block text-xs font-medium text-[#4B5563] mb-1"
+                    >
+                      {isEn ? 'Chassis screws (float)' : 'Chassis schroeven (float)'}
                     </label>
                     <select
                       id="car-cfloat"
@@ -808,14 +909,17 @@ export function GarageSection({
                     >
                       {CHASSIS_FLOATS.map((f) => (
                         <option key={f} value={f}>
-                          {f}
+                          {tEnum(f)}
                         </option>
                       ))}
                     </select>
                   </div>
                   <div>
-                    <label htmlFor="car-pfloat" className="block text-xs font-medium text-[#4B5563] mb-1">
-                      Motorpod schroeven (float)
+                    <label
+                      htmlFor="car-pfloat"
+                      className="block text-xs font-medium text-[#4B5563] mb-1"
+                    >
+                      {isEn ? 'Motor pod screws (float)' : 'Motorpod schroeven (float)'}
                     </label>
                     <select
                       id="car-pfloat"
@@ -827,14 +931,17 @@ export function GarageSection({
                     >
                       {POD_FLOATS.map((f) => (
                         <option key={f} value={f}>
-                          {f}
+                          {tEnum(f)}
                         </option>
                       ))}
                     </select>
                   </div>
                   <div>
-                    <label htmlFor="car-front" className="block text-xs font-medium text-[#4B5563] mb-1">
-                      Voorwielen baancontact
+                    <label
+                      htmlFor="car-front"
+                      className="block text-xs font-medium text-[#4B5563] mb-1"
+                    >
+                      {isEn ? 'Front wheel contact' : 'Voorwielen baancontact'}
                     </label>
                     <select
                       id="car-front"
@@ -849,7 +956,7 @@ export function GarageSection({
                     >
                       {FRONT_WHEELS_CONTACTS.map((w) => (
                         <option key={w} value={w}>
-                          {w}
+                          {tEnum(w)}
                         </option>
                       ))}
                     </select>
@@ -860,12 +967,15 @@ export function GarageSection({
               {/* H&B Bench Snapshot */}
               <div className="pt-4 border-t border-[#E4E7EC]">
                 <h3 className="text-xs font-semibold text-[#111827] mb-3">
-                  H&amp;B Bench meting (optioneel)
+                  {isEn ? 'H&B Bench reading (optional)' : 'H&B Bench meting (optioneel)'}
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
                   <div>
-                    <label htmlFor="car-bench-rpm" className="block text-xs font-medium text-[#4B5563] mb-1">
-                      Roller/Wiel RPM (bench)
+                    <label
+                      htmlFor="car-bench-rpm"
+                      className="block text-xs font-medium text-[#4B5563] mb-1"
+                    >
+                      {isEn ? 'Roller/Wheel RPM (bench)' : 'Roller/Wiel RPM (bench)'}
                     </label>
                     <input
                       id="car-bench-rpm"
@@ -873,14 +983,17 @@ export function GarageSection({
                       min="0"
                       max="40000"
                       value={form.benchRollerRpm || ''}
-                      placeholder="Bijv. 5143"
+                      placeholder={isEn ? 'E.g. 5143' : 'Bijv. 5143'}
                       onChange={(e) => setForm({ ...form, benchRollerRpm: Number(e.target.value) })}
                       className="w-full h-10 rounded-lg border border-[#D0D5DD] px-3 text-sm font-mono tabular-nums"
                     />
                   </div>
                   <div>
-                    <label htmlFor="car-roller-d" className="block text-xs font-medium text-[#4B5563] mb-1">
-                      Roller Ø (mm)
+                    <label
+                      htmlFor="car-roller-d"
+                      className="block text-xs font-medium text-[#4B5563] mb-1"
+                    >
+                      {isEn ? 'Roller Ø (mm)' : 'Roller Ø (mm)'}
                     </label>
                     <input
                       id="car-roller-d"
@@ -898,14 +1011,19 @@ export function GarageSection({
                   <div className="bg-[#F9FAFB] border border-[#E4E7EC] rounded-lg px-3 py-2 text-xs font-mono tabular-nums text-[#111827]">
                     {liveBench.isBenchValid
                       ? `${formatNum(liveBench.measuredMotorRpm, 0)} RPM · ${formatNum(liveBench.indexPct, 1)}%`
-                      : 'Geen bench RPM'}
+                      : isEn
+                        ? 'No bench RPM'
+                        : 'Geen bench RPM'}
                   </div>
                 </div>
               </div>
 
               <div>
-                <label htmlFor="car-notes" className="block text-xs font-medium text-[#4B5563] mb-1">
-                  Opmerkingen / afstelnotities
+                <label
+                  htmlFor="car-notes"
+                  className="block text-xs font-medium text-[#4B5563] mb-1"
+                >
+                  {isEn ? 'Notes / setup remarks' : 'Opmerkingen / afstelnotities'}
                 </label>
                 <textarea
                   id="car-notes"
@@ -913,7 +1031,11 @@ export function GarageSection({
                   maxLength={500}
                   value={form.notes}
                   onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                  placeholder="Bijv. braid vernieuwd, asje gesmeerd, licht lood voor de motor..."
+                  placeholder={
+                    isEn
+                      ? 'E.g. fresh braids, oiled axle bearings, light ballast ahead of motor...'
+                      : 'Bijv. braid vernieuwd, asje gesmeerd, licht lood voor de motor...'
+                  }
                   className="w-full rounded-lg border border-[#D0D5DD] px-3 py-2 text-sm"
                 />
               </div>
@@ -926,14 +1048,24 @@ export function GarageSection({
                   onClick={() => setEditorOpen(false)}
                   className="h-10 px-4 rounded-lg border border-[#D0D5DD] bg-white text-sm font-medium text-[#111827] hover:bg-[#F9FAFB] cursor-pointer"
                 >
-                  Annuleren
+                  {isEn ? 'Cancel' : 'Annuleren'}
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
                   className="h-10 px-5 rounded-lg bg-[#C81E24] hover:bg-[#A6161C] text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
                 >
-                  {saving ? 'Opslaan...' : editingId ? 'Wijzigingen opslaan' : 'Auto opslaan'}
+                  {saving
+                    ? isEn
+                      ? 'Saving...'
+                      : 'Opslaan...'
+                    : editingId
+                      ? isEn
+                        ? 'Save changes'
+                        : 'Wijzigingen opslaan'
+                      : isEn
+                        ? 'Save car'
+                        : 'Auto opslaan'}
                 </button>
               </div>
             </form>

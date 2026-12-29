@@ -7,10 +7,11 @@ import {
   formatLapTime,
   formatNum,
 } from '../utils/calculations';
+import { useLanguage } from '../utils/i18n';
 import {
   generateCarTrackAdvice,
+  getTrackGuide,
   groupSessionsBy,
-  TRACK_GUIDES,
 } from '../utils/setupAdvisor';
 
 interface CompareSectionProps {
@@ -20,6 +21,7 @@ interface CompareSectionProps {
 }
 
 export function CompareSection({ cars, tracks, sessions }: CompareSectionProps) {
+  const { lang, isEn, tEnum } = useLanguage();
   const [selectedTrackId, setSelectedTrackId] = useState<string>(tracks[0]?.id ?? '');
   const [carAId, setCarAId] = useState<string>(cars[0]?.id ?? '');
   const [carBId, setCarBId] = useState<string>(cars[1]?.id ?? cars[0]?.id ?? '');
@@ -111,24 +113,32 @@ export function CompareSection({ cars, tracks, sessions }: CompareSectionProps) 
 
   // Track guide & advice
   const adviceCar = cars.find((c) => c.id === adviceCarId) ?? cars[0] ?? null;
-  const trackGuide = activeTrack ? TRACK_GUIDES[activeTrack.trackType] : null;
+  const trackGuide = activeTrack ? getTrackGuide(activeTrack.trackType, lang) : null;
   const carAdvice = useMemo(() => {
     if (!adviceCar || !activeTrack) return [];
-    return generateCarTrackAdvice(adviceCar, activeTrack, sessions);
-  }, [adviceCar, activeTrack, sessions]);
+    return generateCarTrackAdvice(adviceCar, activeTrack, sessions, lang);
+  }, [adviceCar, activeTrack, sessions, lang]);
+
+  const speedUnit = isEn ? 'km/h' : 'km/u';
+  const revUnit = isEn ? 'rev/m' : 'omw/m';
 
   if (tracks.length === 0) {
     return (
       <div className="space-y-6">
         <div className="pb-6 border-b border-[#E4E7EC]">
-          <h1 className="text-2xl font-bold tracking-tight text-[#111827]">Vergelijken &amp; Advies</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-[#111827]">
+            {isEn ? 'Compare & Advice' : 'Vergelijken & Advies'}
+          </h1>
           <p className="text-sm text-[#4B5563] mt-1">
-            Maak eerst een baan aan en log een testsessie om sporen, auto’s en afstellingen te
-            vergelijken.
+            {isEn
+              ? 'Create a track and log a test session first to compare lanes, cars, and setups.'
+              : 'Maak eerst een baan aan en log een testsessie om sporen, auto’s en afstellingen te vergelijken.'}
           </p>
         </div>
         <div className="bg-white border border-[#E4E7EC] rounded-xl p-10 text-center text-sm text-[#4B5563]">
-          Er zijn nog geen banen beschikbaar om te analyseren.
+          {isEn
+            ? 'No tracks available to analyze yet.'
+            : 'Er zijn nog geen banen beschikbaar om te analyseren.'}
         </div>
       </div>
     );
@@ -140,16 +150,20 @@ export function CompareSection({ cars, tracks, sessions }: CompareSectionProps) 
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 border-b border-[#E4E7EC]">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-[#111827]">
-            Vergelijken &amp; Afsteladvies
+            {isEn ? 'Compare & Setup Advice' : 'Vergelijken & Afsteladvies'}
           </h1>
           <p className="text-sm text-[#4B5563] mt-1">
-            Ontdek spoorverschillen, vergelijk setups onderling en krijg gericht advies per
-            baantype.
+            {isEn
+              ? 'Spot lane differences, compare setups head-to-head, and get tailored advice per track surface.'
+              : 'Ontdek spoorverschillen, vergelijk setups onderling en krijg gericht advies per baantype.'}
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          <label htmlFor="compare-track" className="text-xs font-medium text-[#4B5563] whitespace-nowrap">
-            Analyseer baan:
+          <label
+            htmlFor="compare-track"
+            className="text-xs font-medium text-[#4B5563] whitespace-nowrap"
+          >
+            {isEn ? 'Analyze track:' : 'Analyseer baan:'}
           </label>
           <select
             id="compare-track"
@@ -159,7 +173,7 @@ export function CompareSection({ cars, tracks, sessions }: CompareSectionProps) 
           >
             {tracks.map((t) => (
               <option key={t.id} value={t.id}>
-                {t.name} ({t.trackType} · {t.laneCount} sporen)
+                {t.name} ({tEnum(t.trackType)} · {t.laneCount} {isEn ? 'lanes' : 'sporen'})
               </option>
             ))}
           </select>
@@ -171,15 +185,19 @@ export function CompareSection({ cars, tracks, sessions }: CompareSectionProps) 
         <section className="lg:col-span-7 bg-white border border-[#E4E7EC] rounded-xl overflow-hidden">
           <div className="px-6 py-4 border-b border-[#E4E7EC]">
             <h2 className="text-sm font-semibold text-[#111827]">
-              Ranglijst op {activeTrack?.name}
+              {isEn ? `Leaderboard at ${activeTrack?.name}` : `Ranglijst op ${activeTrack?.name}`}
             </h2>
             <p className="text-xs text-[#6B7280] mt-0.5">
-              Gesorteerd op snelste rondetijd ({leaderboard.length} tests).
+              {isEn
+                ? `Sorted by fastest lap time (${leaderboard.length} tests).`
+                : `Gesorteerd op snelste rondetijd (${leaderboard.length} tests).`}
             </p>
           </div>
           {leaderboard.length === 0 ? (
             <div className="p-8 text-center text-sm text-[#4B5563]">
-              Nog geen testsessies op {activeTrack?.name}.
+              {isEn
+                ? `No test sessions at ${activeTrack?.name} yet.`
+                : `Nog geen testsessies op ${activeTrack?.name}.`}
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -187,12 +205,20 @@ export function CompareSection({ cars, tracks, sessions }: CompareSectionProps) 
                 <thead>
                   <tr className="bg-[#F9FAFB] border-b border-[#E4E7EC] text-[#6B7280]">
                     <th className="py-2.5 px-4 text-left font-medium">#</th>
-                    <th className="py-2.5 px-3 text-left font-medium">Auto</th>
+                    <th className="py-2.5 px-3 text-left font-medium">
+                      {isEn ? 'Car' : 'Auto'}
+                    </th>
                     <th className="py-2.5 px-3 text-left font-medium">Setup</th>
                     <th className="py-2.5 px-3 text-right font-medium">Index</th>
-                    <th className="py-2.5 px-3 text-right font-medium">Beste</th>
-                    <th className="py-2.5 px-3 text-right font-medium">Verschil</th>
-                    <th className="py-2.5 px-4 text-right font-medium">Uit</th>
+                    <th className="py-2.5 px-3 text-right font-medium">
+                      {isEn ? 'Best' : 'Beste'}
+                    </th>
+                    <th className="py-2.5 px-3 text-right font-medium">
+                      {isEn ? 'Gap' : 'Verschil'}
+                    </th>
+                    <th className="py-2.5 px-4 text-right font-medium">
+                      {isEn ? 'Off' : 'Uit'}
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -216,7 +242,8 @@ export function CompareSection({ cars, tracks, sessions }: CompareSectionProps) 
                             {s.setupSnapshot.gearTeeth}
                           </div>
                           <div className="text-[11px] text-[#6B7280]">
-                            {s.setupSnapshot.magnetDownforceG} g · {s.setupSnapshot.chassisFloat}
+                            {s.setupSnapshot.magnetDownforceG} g ·{' '}
+                            {tEnum(s.setupSnapshot.chassisFloat)}
                           </div>
                         </td>
                         <td className="py-3 px-3 text-right font-mono tabular-nums text-[#4B5563]">
@@ -232,7 +259,7 @@ export function CompareSection({ cars, tracks, sessions }: CompareSectionProps) 
                           {formatLapTime(s.bestLapSec)}
                         </td>
                         <td className="py-3 px-3 text-right font-mono tabular-nums text-[#6B7280]">
-                          {idx === 0 ? 'Leider' : formatDelta(gap)}
+                          {idx === 0 ? (isEn ? 'Leader' : 'Leider') : formatDelta(gap)}
                         </td>
                         <td className="py-3 px-4 text-right font-mono tabular-nums text-[#4B5563]">
                           {s.totalDeslots}
@@ -250,32 +277,35 @@ export function CompareSection({ cars, tracks, sessions }: CompareSectionProps) 
         <section className="lg:col-span-5 bg-white border border-[#E4E7EC] rounded-xl p-6 space-y-4">
           <div>
             <h2 className="text-sm font-semibold text-[#111827]">
-              Spoor-balans ({activeTrack?.laneCount} sporen)
+              {isEn
+                ? `Lane balance (${activeTrack?.laneCount} lanes)`
+                : `Spoor-balans (${activeTrack?.laneCount} sporen)`}
             </h2>
             <p className="text-xs text-[#6B7280] mt-0.5">
-              Gemiddelde beste rondetijd per spoor op basis van alle tests op deze baan.
+              {isEn
+                ? 'Average best lap per lane across all tests on this track.'
+                : 'Gemiddelde beste rondetijd per spoor op basis van alle tests op deze baan.'}
             </p>
           </div>
 
           {fastestAvgLane === 0 ? (
             <p className="text-xs text-[#6B7280] py-6 text-center">
-              Log een test om de spoorbalans te zien.
+              {isEn ? 'Log a test to see lane balance.' : 'Log een test om de spoorbalans te zien.'}
             </p>
           ) : (
             <div className="space-y-3.5 pt-2">
               {laneBalance.map((l) => {
                 const span = Math.max(0.05, slowestAvgLane - fastestAvgLane);
-                // Invert scale so fastest lane fills visually strongest or clearly shows shorter time bar
-                const ratio =
-                  l.avg > 0 ? 55 + ((l.avg - fastestAvgLane) / span) * 45 : 0;
+                const ratio = l.avg > 0 ? 55 + ((l.avg - fastestAvgLane) / span) * 45 : 0;
                 const isFastest = l.avg > 0 && Math.abs(l.avg - fastestAvgLane) < 0.001;
                 return (
                   <div key={l.lane} className="space-y-1">
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-mono font-semibold text-[#111827]">
-                        Spoor {l.lane}
+                        {isEn ? `Lane ${l.lane}` : `Spoor ${l.lane}`}
                         <span className="font-sans font-normal text-[#6B7280] ml-2">
-                          ({l.count} {l.count === 1 ? 'run' : 'runs'} · {l.deslots} uit)
+                          ({l.count} {l.count === 1 ? 'run' : 'runs'} · {l.deslots}{' '}
+                          {isEn ? 'off' : 'uit'})
                         </span>
                       </span>
                       <span className="font-mono tabular-nums font-semibold text-[#111827]">
@@ -302,7 +332,9 @@ export function CompareSection({ cars, tracks, sessions }: CompareSectionProps) 
               })}
 
               <p className="text-xs text-[#4B5563] pt-2 border-t border-[#E4E7EC]">
-                Verschil tussen snelste en traagste spoor:{' '}
+                {isEn
+                  ? 'Gap between fastest and slowest lane:'
+                  : 'Verschil tussen snelste en traagste spoor:'}{' '}
                 <span className="font-mono tabular-nums font-semibold text-[#111827]">
                   {formatDelta(slowestAvgLane - fastestAvgLane)}
                 </span>
@@ -318,15 +350,17 @@ export function CompareSection({ cars, tracks, sessions }: CompareSectionProps) 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#E4E7EC]">
             <div>
               <h2 className="text-sm font-semibold text-[#111827]">
-                Auto’s naast elkaar vergelijken
+                {isEn ? 'Head-to-head car comparison' : 'Auto’s naast elkaar vergelijken'}
               </h2>
               <p className="text-xs text-[#6B7280] mt-0.5">
-                Vergelijk afstelling en rondetijden per spoor op {activeTrack?.name}.
+                {isEn
+                  ? `Compare setup and lap times per lane at ${activeTrack?.name}.`
+                  : `Vergelijk afstelling en rondetijden per spoor op ${activeTrack?.name}.`}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <select
-                aria-label="Selecteer auto A"
+                aria-label={isEn ? 'Select car A' : 'Selecteer auto A'}
                 value={carAId}
                 onChange={(e) => setCarAId(e.target.value)}
                 className="h-9 rounded-lg border border-[#D0D5DD] bg-white px-3 text-xs text-[#111827]"
@@ -339,7 +373,7 @@ export function CompareSection({ cars, tracks, sessions }: CompareSectionProps) 
               </select>
               <span className="text-xs font-medium text-[#6B7280]">vs</span>
               <select
-                aria-label="Selecteer auto B"
+                aria-label={isEn ? 'Select car B' : 'Selecteer auto B'}
                 value={carBId}
                 onChange={(e) => setCarBId(e.target.value)}
                 className="h-9 rounded-lg border border-[#D0D5DD] bg-white px-3 text-xs text-[#111827]"
@@ -353,122 +387,156 @@ export function CompareSection({ cars, tracks, sessions }: CompareSectionProps) 
             </div>
           </div>
 
-          {carA && carB && (() => {
-            const mA = calculateBenchMetrics({
-              rearTireDiameterMm: carA.rearTireDiameterMm,
-              pinionTeeth: carA.pinionTeeth,
-              gearTeeth: carA.gearTeeth,
-              factoryMotorRpm: carA.motorRpm,
-              benchRollerRpm: carA.benchRollerRpm,
-              rollerDiameterMm: carA.benchRollerDiameterMm || 25,
-              carWeightGrams: carA.weightGrams > 0 ? carA.weightGrams : 80,
-            });
-            const mB = calculateBenchMetrics({
-              rearTireDiameterMm: carB.rearTireDiameterMm,
-              pinionTeeth: carB.pinionTeeth,
-              gearTeeth: carB.gearTeeth,
-              factoryMotorRpm: carB.motorRpm,
-              benchRollerRpm: carB.benchRollerRpm,
-              rollerDiameterMm: carB.benchRollerDiameterMm || 25,
-              carWeightGrams: carB.weightGrams > 0 ? carB.weightGrams : 80,
-            });
-            return (
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs border-collapse">
-                <thead>
-                  <tr className="bg-[#F9FAFB] border-b border-[#E4E7EC] text-[#6B7280]">
-                    <th className="py-2.5 px-4 text-left font-medium">Eigenschap</th>
-                    <th className="py-2.5 px-4 text-right font-semibold text-[#111827]">
-                      {carA.name}
-                    </th>
-                    <th className="py-2.5 px-4 text-right font-semibold text-[#111827]">
-                      {carB.name}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {[
-                    ['Fabrikant', carA.brand, carB.brand],
-                    ['Motorpod', carA.podType, carB.podType],
-                    [
-                      'Tandwielen (ratio)',
-                      `${carA.pinionTeeth}/${carA.gearTeeth} (${formatNum(carA.gearTeeth / carA.pinionTeeth, 2)})`,
-                      `${carB.pinionTeeth}/${carB.gearTeeth} (${formatNum(carB.gearTeeth / carB.pinionTeeth, 2)})`,
-                    ],
-                    [
-                      'Snelheid (m/s · km/u)',
-                      `${formatNum(mA.effectiveSpeedMs, 2)} m/s (${formatNum(mA.effectiveSpeedMs * 3.6, 1)} km/u)`,
-                      `${formatNum(mB.effectiveSpeedMs, 2)} m/s (${formatNum(mB.effectiveSpeedMs * 3.6, 1)} km/u)`,
-                    ],
-                    [
-                      'Acceleratie (indicatief)',
-                      `${formatNum(mA.accelMs2, 1)} m/s² · 0–3m: ${formatNum(mA.timeTo3mSec, 2)} s`,
-                      `${formatNum(mB.accelMs2, 1)} m/s² · 0–3m: ${formatNum(mB.timeTo3mSec, 2)} s`,
-                    ],
-                    [
-                      'Trekkracht (omw/m)',
-                      `${formatNum(mA.revsPerMeter, 1)} (${mA.trackCharacter})`,
-                      `${formatNum(mB.revsPerMeter, 1)} (${mB.trackCharacter})`,
-                    ],
-                    [
-                      'Achterband',
-                      `${formatNum(carA.rearTireDiameterMm, 1)} × ${formatNum(carA.rearTireWidthMm, 1)} mm`,
-                      `${formatNum(carB.rearTireDiameterMm, 1)} × ${formatNum(carB.rearTireWidthMm, 1)} mm`,
-                    ],
-                    [
-                      'H&B Motor RPM',
-                      carA.benchRollerRpm > 0 ? formatNum(carA.benchMotorRpm, 0) : '—',
-                      carB.benchRollerRpm > 0 ? formatNum(carB.benchMotorRpm, 0) : '—',
-                    ],
-                    [
-                      'H&B Index',
-                      carA.benchRollerRpm > 0 ? `${formatNum(carA.benchIndexPct, 1)}%` : '—',
-                      carB.benchRollerRpm > 0 ? `${formatNum(carB.benchIndexPct, 1)}%` : '—',
-                    ],
-                    ['Magnet Marshal', `${carA.magnetDownforceG} g`, `${carB.magnetDownforceG} g`],
-                    [
-                      'Gewicht (body + chassis)',
-                      carA.weightGrams > 0
-                        ? (carA.bodyWeightGrams ?? 0) + (carA.chassisWeightGrams ?? 0) > 0
-                          ? `${formatNum(carA.weightGrams, 1)} g (${formatNum(carA.bodyWeightGrams ?? 0, 1)} + ${formatNum(carA.chassisWeightGrams ?? 0, 1)})`
-                          : `${formatNum(carA.weightGrams, 1)} g`
-                        : '—',
-                      carB.weightGrams > 0
-                        ? (carB.bodyWeightGrams ?? 0) + (carB.chassisWeightGrams ?? 0) > 0
-                          ? `${formatNum(carB.weightGrams, 1)} g (${formatNum(carB.bodyWeightGrams ?? 0, 1)} + ${formatNum(carB.chassisWeightGrams ?? 0, 1)})`
-                          : `${formatNum(carB.weightGrams, 1)} g`
-                        : '—',
-                    ],
-                    ['Loodplaatsing', carA.ballastPlacement, carB.ballastPlacement],
-                    ['Chassis float', carA.chassisFloat, carB.chassisFloat],
-                    ['Motorpod float', carA.podFloat, carB.podFloat],
-                    ['Voorwielen', carA.frontWheelsContact, carB.frontWheelsContact],
-                    [
-                      `Beste tijd (${activeTrack?.name})`,
-                      bestSessionA ? formatLapTime(bestSessionA.bestLapSec) : 'Geen test',
-                      bestSessionB ? formatLapTime(bestSessionB.bestLapSec) : 'Geen test',
-                    ],
-                    [
-                      'Spoorverschil',
-                      bestSessionA ? formatDelta(bestSessionA.laneSpreadSec) : '—',
-                      bestSessionB ? formatDelta(bestSessionB.laneSpreadSec) : '—',
-                    ],
-                  ].map(([label, a, b]) => (
-                    <tr key={label} className="border-b border-[#E4E7EC] last:border-b-0">
-                      <td className="py-2.5 px-4 text-[#4B5563]">{label}</td>
-                      <td className="py-2.5 px-4 text-right font-mono tabular-nums text-[#111827]">
-                        {a}
-                      </td>
-                      <td className="py-2.5 px-4 text-right font-mono tabular-nums text-[#111827]">
-                        {b}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            );
-          })()}
+          {carA &&
+            carB &&
+            (() => {
+              const mA = calculateBenchMetrics({
+                rearTireDiameterMm: carA.rearTireDiameterMm,
+                pinionTeeth: carA.pinionTeeth,
+                gearTeeth: carA.gearTeeth,
+                factoryMotorRpm: carA.motorRpm,
+                benchRollerRpm: carA.benchRollerRpm,
+                rollerDiameterMm: carA.benchRollerDiameterMm || 25,
+                carWeightGrams: carA.weightGrams > 0 ? carA.weightGrams : 80,
+              });
+              const mB = calculateBenchMetrics({
+                rearTireDiameterMm: carB.rearTireDiameterMm,
+                pinionTeeth: carB.pinionTeeth,
+                gearTeeth: carB.gearTeeth,
+                factoryMotorRpm: carB.motorRpm,
+                benchRollerRpm: carB.benchRollerRpm,
+                rollerDiameterMm: carB.benchRollerDiameterMm || 25,
+                carWeightGrams: carB.weightGrams > 0 ? carB.weightGrams : 80,
+              });
+              return (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs border-collapse">
+                    <thead>
+                      <tr className="bg-[#F9FAFB] border-b border-[#E4E7EC] text-[#6B7280]">
+                        <th className="py-2.5 px-4 text-left font-medium">
+                          {isEn ? 'Spec' : 'Eigenschap'}
+                        </th>
+                        <th className="py-2.5 px-4 text-right font-semibold text-[#111827]">
+                          {carA.name}
+                        </th>
+                        <th className="py-2.5 px-4 text-right font-semibold text-[#111827]">
+                          {carB.name}
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {[
+                        [isEn ? 'Manufacturer' : 'Fabrikant', carA.brand, carB.brand],
+                        [isEn ? 'Motor pod' : 'Motorpod', carA.podType, carB.podType],
+                        [
+                          isEn ? 'Gearing (ratio)' : 'Tandwielen (ratio)',
+                          `${carA.pinionTeeth}/${carA.gearTeeth} (${formatNum(carA.gearTeeth / carA.pinionTeeth, 2)})`,
+                          `${carB.pinionTeeth}/${carB.gearTeeth} (${formatNum(carB.gearTeeth / carB.pinionTeeth, 2)})`,
+                        ],
+                        [
+                          isEn ? `Speed (m/s · ${speedUnit})` : `Snelheid (m/s · ${speedUnit})`,
+                          `${formatNum(mA.effectiveSpeedMs, 2)} m/s (${formatNum(mA.effectiveSpeedMs * 3.6, 1)} ${speedUnit})`,
+                          `${formatNum(mB.effectiveSpeedMs, 2)} m/s (${formatNum(mB.effectiveSpeedMs * 3.6, 1)} ${speedUnit})`,
+                        ],
+                        [
+                          isEn ? 'Acceleration (est.)' : 'Acceleratie (indicatief)',
+                          `${formatNum(mA.accelMs2, 1)} m/s² · 0–3m: ${formatNum(mA.timeTo3mSec, 2)} s`,
+                          `${formatNum(mB.accelMs2, 1)} m/s² · 0–3m: ${formatNum(mB.timeTo3mSec, 2)} s`,
+                        ],
+                        [
+                          isEn ? `Drive leverage (${revUnit})` : `Trekkracht (${revUnit})`,
+                          `${formatNum(mA.revsPerMeter, 1)} (${tEnum(mA.trackCharacter)})`,
+                          `${formatNum(mB.revsPerMeter, 1)} (${tEnum(mB.trackCharacter)})`,
+                        ],
+                        [
+                          isEn ? 'Rear tire' : 'Achterband',
+                          `${formatNum(carA.rearTireDiameterMm, 1)} × ${formatNum(carA.rearTireWidthMm, 1)} mm`,
+                          `${formatNum(carB.rearTireDiameterMm, 1)} × ${formatNum(carB.rearTireWidthMm, 1)} mm`,
+                        ],
+                        [
+                          'H&B Motor RPM',
+                          carA.benchRollerRpm > 0 ? formatNum(carA.benchMotorRpm, 0) : '—',
+                          carB.benchRollerRpm > 0 ? formatNum(carB.benchMotorRpm, 0) : '—',
+                        ],
+                        [
+                          'H&B Index',
+                          carA.benchRollerRpm > 0 ? `${formatNum(carA.benchIndexPct, 1)}%` : '—',
+                          carB.benchRollerRpm > 0 ? `${formatNum(carB.benchIndexPct, 1)}%` : '—',
+                        ],
+                        [
+                          'Magnet Marshal',
+                          `${carA.magnetDownforceG} g`,
+                          `${carB.magnetDownforceG} g`,
+                        ],
+                        [
+                          isEn ? 'Weight (body + chassis)' : 'Gewicht (body + chassis)',
+                          carA.weightGrams > 0
+                            ? (carA.bodyWeightGrams ?? 0) + (carA.chassisWeightGrams ?? 0) > 0
+                              ? `${formatNum(carA.weightGrams, 1)} g (${formatNum(carA.bodyWeightGrams ?? 0, 1)} + ${formatNum(carA.chassisWeightGrams ?? 0, 1)})`
+                              : `${formatNum(carA.weightGrams, 1)} g`
+                            : '—',
+                          carB.weightGrams > 0
+                            ? (carB.bodyWeightGrams ?? 0) + (carB.chassisWeightGrams ?? 0) > 0
+                              ? `${formatNum(carB.weightGrams, 1)} g (${formatNum(carB.bodyWeightGrams ?? 0, 1)} + ${formatNum(carB.chassisWeightGrams ?? 0, 1)})`
+                              : `${formatNum(carB.weightGrams, 1)} g`
+                            : '—',
+                        ],
+                        [
+                          isEn ? 'Ballast' : 'Loodplaatsing',
+                          tEnum(carA.ballastPlacement),
+                          tEnum(carB.ballastPlacement),
+                        ],
+                        [
+                          isEn ? 'Chassis float' : 'Chassis float',
+                          tEnum(carA.chassisFloat),
+                          tEnum(carB.chassisFloat),
+                        ],
+                        [
+                          isEn ? 'Motor pod float' : 'Motorpod float',
+                          tEnum(carA.podFloat),
+                          tEnum(carB.podFloat),
+                        ],
+                        [
+                          isEn ? 'Front wheels' : 'Voorwielen',
+                          tEnum(carA.frontWheelsContact),
+                          tEnum(carB.frontWheelsContact),
+                        ],
+                        [
+                          isEn
+                            ? `Best lap (${activeTrack?.name})`
+                            : `Beste tijd (${activeTrack?.name})`,
+                          bestSessionA
+                            ? formatLapTime(bestSessionA.bestLapSec)
+                            : isEn
+                              ? 'No test'
+                              : 'Geen test',
+                          bestSessionB
+                            ? formatLapTime(bestSessionB.bestLapSec)
+                            : isEn
+                              ? 'No test'
+                              : 'Geen test',
+                        ],
+                        [
+                          isEn ? 'Lane spread' : 'Spoorverschil',
+                          bestSessionA ? formatDelta(bestSessionA.laneSpreadSec) : '—',
+                          bestSessionB ? formatDelta(bestSessionB.laneSpreadSec) : '—',
+                        ],
+                      ].map(([label, a, b]) => (
+                        <tr key={label} className="border-b border-[#E4E7EC] last:border-b-0">
+                          <td className="py-2.5 px-4 text-[#4B5563]">{label}</td>
+                          <td className="py-2.5 px-4 text-right font-mono tabular-nums text-[#111827]">
+                            {a}
+                          </td>
+                          <td className="py-2.5 px-4 text-right font-mono tabular-nums text-[#111827]">
+                            {b}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              );
+            })()}
         </section>
       )}
 
@@ -476,9 +544,18 @@ export function CompareSection({ cars, tracks, sessions }: CompareSectionProps) 
       {trackSessions.length >= 2 && (
         <section className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {[
-            { title: 'Beste per Motorpod', rows: podStats },
-            { title: 'Beste per Chassis-float', rows: floatStats },
-            { title: 'Beste per Loodplaatsing', rows: ballastStats },
+            {
+              title: isEn ? 'Best by motor pod' : 'Beste per Motorpod',
+              rows: podStats,
+            },
+            {
+              title: isEn ? 'Best by chassis float' : 'Beste per Chassis-float',
+              rows: floatStats,
+            },
+            {
+              title: isEn ? 'Best by ballast placement' : 'Beste per Loodplaatsing',
+              rows: ballastStats,
+            },
           ].map((group) => (
             <div key={group.title} className="bg-white border border-[#E4E7EC] rounded-xl p-5">
               <h3 className="text-sm font-semibold text-[#111827] mb-3">{group.title}</h3>
@@ -489,7 +566,7 @@ export function CompareSection({ cars, tracks, sessions }: CompareSectionProps) 
                     className="flex items-center justify-between gap-2 text-xs pb-2 border-b border-[#E4E7EC] last:border-b-0 last:pb-0"
                   >
                     <div className="min-w-0">
-                      <p className="font-medium text-[#111827] truncate">{r.label}</p>
+                      <p className="font-medium text-[#111827] truncate">{tEnum(r.label)}</p>
                       <p className="text-[11px] text-[#6B7280]">{r.count} test(s)</p>
                     </div>
                     <div
@@ -513,17 +590,21 @@ export function CompareSection({ cars, tracks, sessions }: CompareSectionProps) 
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-[#E4E7EC]">
             <div>
               <p className="text-xs font-medium text-[#6B7280]">
-                Baangids &amp; persoonlijk advies · {activeTrack.trackType}
+                {isEn
+                  ? `Track guide & personal advice · ${tEnum(activeTrack.trackType)}`
+                  : `Baangids & persoonlijk advies · ${activeTrack.trackType}`}
               </p>
               <h2 className="text-xl font-bold text-[#111827] mt-1">
-                Optimale afstelling voor {activeTrack.name}
+                {isEn
+                  ? `Optimal setup for ${activeTrack.name}`
+                  : `Optimale afstelling voor ${activeTrack.name}`}
               </h2>
               <p className="text-sm text-[#4B5563] mt-1 max-w-2xl">{trackGuide.surfaceSummary}</p>
             </div>
             {cars.length > 0 && (
               <div className="shrink-0">
                 <label htmlFor="adv-car-pick" className="block text-[11px] text-[#6B7280] mb-1">
-                  Toets advies aan auto:
+                  {isEn ? 'Check advice for car:' : 'Toets advies aan auto:'}
                 </label>
                 <select
                   id="adv-car-pick"
@@ -543,27 +624,39 @@ export function CompareSection({ cars, tracks, sessions }: CompareSectionProps) 
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 text-xs">
             <div>
-              <p className="font-semibold text-[#111827] mb-1">Motorpod</p>
+              <p className="font-semibold text-[#111827] mb-1">
+                {isEn ? 'Motor pod' : 'Motorpod'}
+              </p>
               <p className="text-[#4B5563] leading-relaxed">{trackGuide.recommendedPod}</p>
             </div>
             <div>
-              <p className="font-semibold text-[#111827] mb-1">Chassis schroeven (float)</p>
+              <p className="font-semibold text-[#111827] mb-1">
+                {isEn ? 'Chassis screws (float)' : 'Chassis schroeven (float)'}
+              </p>
               <p className="text-[#4B5563] leading-relaxed">{trackGuide.recommendedChassisFloat}</p>
             </div>
             <div>
-              <p className="font-semibold text-[#111827] mb-1">Motorpod float</p>
+              <p className="font-semibold text-[#111827] mb-1">
+                {isEn ? 'Motor pod float' : 'Motorpod float'}
+              </p>
               <p className="text-[#4B5563] leading-relaxed">{trackGuide.recommendedPodFloat}</p>
             </div>
             <div>
-              <p className="font-semibold text-[#111827] mb-1">Voorwielen</p>
+              <p className="font-semibold text-[#111827] mb-1">
+                {isEn ? 'Front wheels' : 'Voorwielen'}
+              </p>
               <p className="text-[#4B5563] leading-relaxed">{trackGuide.recommendedFrontWheels}</p>
             </div>
             <div>
-              <p className="font-semibold text-[#111827] mb-1">Magneetkracht</p>
+              <p className="font-semibold text-[#111827] mb-1">
+                {isEn ? 'Magnet downforce' : 'Magneetkracht'}
+              </p>
               <p className="text-[#4B5563] leading-relaxed">{trackGuide.recommendedMagnetRange}</p>
             </div>
             <div>
-              <p className="font-semibold text-[#111827] mb-1">Lood &amp; Banden</p>
+              <p className="font-semibold text-[#111827] mb-1">
+                {isEn ? 'Ballast & Tires' : 'Lood & Banden'}
+              </p>
               <p className="text-[#4B5563] leading-relaxed">
                 {trackGuide.recommendedBallast} {trackGuide.recommendedTires}
               </p>
@@ -573,7 +666,9 @@ export function CompareSection({ cars, tracks, sessions }: CompareSectionProps) 
           {adviceCar && carAdvice.length > 0 && (
             <div className="pt-5 border-t border-[#E4E7EC]">
               <h3 className="text-sm font-semibold text-[#111827] mb-3">
-                Concreet advies voor {adviceCar.brand} {adviceCar.name} op {activeTrack.name}
+                {isEn
+                  ? `Specific advice for ${adviceCar.brand} ${adviceCar.name} at ${activeTrack.name}`
+                  : `Concreet advies voor ${adviceCar.brand} ${adviceCar.name} op ${activeTrack.name}`}
               </h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {carAdvice.map((item, i) => (

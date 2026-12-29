@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { AlertTriangle, RotateCcw } from 'lucide-react';
+import { getActiveLang } from '../utils/i18n';
 
 interface Props {
   children: ReactNode;
@@ -16,7 +17,11 @@ export class ErrorBoundary extends Component<Props, State> {
   static getDerivedStateFromError(error: Error): State {
     return {
       hasError: true,
-      message: error.message || 'Er is een onverwachte fout opgetreden.',
+      message:
+        error.message ||
+        (getActiveLang() === 'en'
+          ? 'An unexpected error occurred.'
+          : 'Er is een onverwachte fout opgetreden.'),
     };
   }
 
@@ -31,6 +36,7 @@ export class ErrorBoundary extends Component<Props, State> {
 
   render() {
     if (this.state.hasError) {
+      const isEn = getActiveLang() === 'en';
       const readableMessage = this.state.message;
 
       return (
@@ -39,7 +45,9 @@ export class ErrorBoundary extends Component<Props, State> {
             <div className="mx-auto w-12 h-12 rounded-full bg-[#FEF2F2] flex items-center justify-center text-[#C81E24] mb-4">
               <AlertTriangle className="w-6 h-6" />
             </div>
-            <h1 className="text-xl font-bold text-[#111827] mb-2">Er ging iets mis</h1>
+            <h1 className="text-xl font-bold text-[#111827] mb-2">
+              {isEn ? 'Something went wrong' : 'Er ging iets mis'}
+            </h1>
             <p className="text-sm text-[#4B5563] mb-6 leading-relaxed">{readableMessage}</p>
             <button
               type="button"
@@ -47,7 +55,7 @@ export class ErrorBoundary extends Component<Props, State> {
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#C81E24] hover:bg-[#A6161C] text-white text-sm font-semibold transition-colors cursor-pointer"
             >
               <RotateCcw className="w-4 h-4" />
-              Opnieuw laden
+              {isEn ? 'Reload' : 'Opnieuw laden'}
             </button>
           </div>
         </div>

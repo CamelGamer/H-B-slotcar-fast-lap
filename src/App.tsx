@@ -38,16 +38,23 @@ import type {
   Track,
   TrackInput,
 } from './types';
+import { LanguageProvider, LanguageToggle, useLanguage } from './utils/i18n';
 
-const NAV_ITEMS: { id: AppSection; label: string; icon: typeof LayoutDashboard }[] = [
-  { id: 'overview', label: 'Overzicht', icon: LayoutDashboard },
-  { id: 'bench', label: 'H&B Bench', icon: Gauge },
-  { id: 'garage', label: 'Garage', icon: CarIcon },
-  { id: 'tracks', label: 'Banen & Tests', icon: Layers },
-  { id: 'compare', label: 'Vergelijken', icon: BarChart3 },
+const NAV_ITEMS: {
+  id: AppSection;
+  labelNl: string;
+  labelEn: string;
+  icon: typeof LayoutDashboard;
+}[] = [
+  { id: 'overview', labelNl: 'Overzicht', labelEn: 'Overview', icon: LayoutDashboard },
+  { id: 'bench', labelNl: 'H&B Bench', labelEn: 'H&B Bench', icon: Gauge },
+  { id: 'garage', labelNl: 'Garage', labelEn: 'Garage', icon: CarIcon },
+  { id: 'tracks', labelNl: 'Banen & Tests', labelEn: 'Tracks & Tests', icon: Layers },
+  { id: 'compare', labelNl: 'Vergelijken', labelEn: 'Compare', icon: BarChart3 },
 ];
 
 function SlotLabApp() {
+  const { isEn } = useLanguage();
   const [activeSection, setActiveSection] = useState<AppSection>('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -88,13 +95,21 @@ function SlotLabApp() {
   const handleSaveCar = async (input: CarInput, existingId?: string) => {
     const updated = saveLocalCar(input, existingId);
     setCars(updated);
-    showToast(existingId ? 'Auto bijgewerkt' : 'Auto toegevoegd aan garage');
+    showToast(
+      existingId
+        ? isEn
+          ? 'Car updated'
+          : 'Auto bijgewerkt'
+        : isEn
+          ? 'Car added to garage'
+          : 'Auto toegevoegd aan garage'
+    );
   };
 
   const handleDeleteCar = async (id: string) => {
     const updated = deleteLocalCar(id);
     setCars(updated);
-    showToast('Auto verwijderd');
+    showToast(isEn ? 'Car removed' : 'Auto verwijderd');
   };
 
   const handleSaveBenchToCar = async (
@@ -132,7 +147,11 @@ function SlotLabApp() {
       car.id
     );
     setCars(updated);
-    showToast(`H&B Bench meting opgeslagen bij ${car.name}`);
+    showToast(
+      isEn
+        ? `H&B Bench reading saved to ${car.name}`
+        : `H&B Bench meting opgeslagen bij ${car.name}`
+    );
   };
 
   const handleUpdateDefaultRoller = async (val: number) => {
@@ -143,19 +162,27 @@ function SlotLabApp() {
   const handleSaveTrack = async (input: TrackInput, existingId?: string) => {
     const updated = saveLocalTrack(input, existingId);
     setTracks(updated);
-    showToast(existingId ? 'Baan bijgewerkt' : 'Baan aangemaakt');
+    showToast(
+      existingId
+        ? isEn
+          ? 'Track updated'
+          : 'Baan bijgewerkt'
+        : isEn
+          ? 'Track created'
+          : 'Baan aangemaakt'
+    );
   };
 
   const handleDeleteTrack = async (id: string) => {
     const updated = deleteLocalTrack(id);
     setTracks(updated);
-    showToast('Baan verwijderd');
+    showToast(isEn ? 'Track removed' : 'Baan verwijderd');
   };
 
   const handleCreateTest = async (input: TestSessionInput) => {
     const updated = createLocalTestSession(input);
     setSessions(updated);
-    showToast('Testsessie opgeslagen');
+    showToast(isEn ? 'Test session saved' : 'Testsessie opgeslagen');
   };
 
   const handleUpdateTest = async (
@@ -169,13 +196,13 @@ function SlotLabApp() {
   ) => {
     const updated = updateLocalTestSession(existing, updates);
     setSessions(updated);
-    showToast('Testsessie bijgewerkt');
+    showToast(isEn ? 'Test session updated' : 'Testsessie bijgewerkt');
   };
 
   const handleDeleteTest = async (id: string) => {
     const updated = deleteLocalTestSession(id);
     setSessions(updated);
-    showToast('Testsessie verwijderd');
+    showToast(isEn ? 'Test session removed' : 'Testsessie verwijderd');
   };
 
   const handleSeedDemo = async () => {
@@ -185,7 +212,11 @@ function SlotLabApp() {
     setTracks(seeded.tracks);
     setSessions(seeded.sessions);
     setDemoSeeded(seeded.prefs.demoSeeded);
-    showToast('Voorbeelddata geladen: 3 auto’s, 2 banen en 3 tests');
+    showToast(
+      isEn
+        ? 'Sample data loaded: 3 cars, 2 tracks, and 3 tests'
+        : 'Voorbeelddata geladen: 3 auto’s, 2 banen en 3 tests'
+    );
   };
 
   const navigateTo = (section: AppSection) => {
@@ -194,21 +225,28 @@ function SlotLabApp() {
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
+  const storageNote = isEn
+    ? 'Data is stored locally in this browser.'
+    : 'Gegevens worden lokaal in deze browser bewaard.';
+
   return (
     <div className="min-h-screen bg-[#F4F5F7] text-[#111827] flex flex-col lg:flex-row">
-      {/* Mobile Header */}
-      <header className="lg:hidden sticky top-0 z-40 h-14 bg-white border-b border-[#E4E7EC] px-4 flex items-center justify-between">
+      {/* Mobile Header with Top-Right Language Switcher */}
+      <header className="lg:hidden sticky top-0 z-40 h-14 bg-white border-b border-[#E4E7EC] px-4 flex items-center justify-between gap-3">
         <span className="font-[family-name:var(--font-display)] text-lg font-extrabold tracking-tight">
           SlotLab
         </span>
-        <button
-          type="button"
-          onClick={() => setMobileMenuOpen((v) => !v)}
-          aria-label="Menu openen"
-          className="p-2 rounded-lg text-[#111827] hover:bg-[#F3F4F6] cursor-pointer"
-        >
-          {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-        </button>
+        <div className="flex items-center gap-2">
+          <LanguageToggle />
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen((v) => !v)}
+            aria-label={isEn ? 'Open menu' : 'Menu openen'}
+            className="p-2 rounded-lg text-[#111827] hover:bg-[#F3F4F6] cursor-pointer"
+          >
+            {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          </button>
+        </div>
       </header>
 
       {/* Mobile Drawer */}
@@ -222,7 +260,7 @@ function SlotLabApp() {
             onClick={(e) => e.stopPropagation()}
           >
             <nav className="space-y-1">
-              {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+              {NAV_ITEMS.map(({ id, labelNl, labelEn, icon: Icon }) => {
                 const active = activeSection === id;
                 return (
                   <button
@@ -236,16 +274,14 @@ function SlotLabApp() {
                     }`}
                   >
                     <Icon className="w-4 h-4 shrink-0" />
-                    <span className="whitespace-nowrap">{label}</span>
+                    <span className="whitespace-nowrap">{isEn ? labelEn : labelNl}</span>
                   </button>
                 );
               })}
             </nav>
 
             <div className="pt-4 border-t border-[#E4E7EC] px-2">
-              <p className="text-[11px] text-[#6B7280] leading-relaxed">
-                Gegevens worden lokaal in deze browser bewaard.
-              </p>
+              <p className="text-[11px] text-[#6B7280] leading-relaxed">{storageNote}</p>
             </div>
           </div>
         </div>
@@ -260,8 +296,8 @@ function SlotLabApp() {
             </span>
           </div>
 
-          <nav className="space-y-1" aria-label="Hoofdnavigatie">
-            {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+          <nav className="space-y-1" aria-label={isEn ? 'Main navigation' : 'Hoofdnavigatie'}>
+            {NAV_ITEMS.map(({ id, labelNl, labelEn, icon: Icon }) => {
               const active = activeSection === id;
               return (
                 <button
@@ -275,7 +311,7 @@ function SlotLabApp() {
                   }`}
                 >
                   <Icon className="w-4 h-4 shrink-0" />
-                  <span>{label}</span>
+                  <span>{isEn ? labelEn : labelNl}</span>
                 </button>
               );
             })}
@@ -283,15 +319,18 @@ function SlotLabApp() {
         </div>
 
         <div className="pt-4 border-t border-[#E4E7EC] px-2">
-          <p className="text-[11px] text-[#6B7280] leading-relaxed">
-            Gegevens worden lokaal in deze browser bewaard.
-          </p>
+          <p className="text-[11px] text-[#6B7280] leading-relaxed">{storageNote}</p>
         </div>
       </aside>
 
       {/* Main Content */}
       <main className="flex-1 min-w-0">
-        <div className="max-w-[1160px] mx-auto px-4 sm:px-6 lg:px-10 py-6 lg:py-10">
+        {/* Desktop Top-Right Language Switcher */}
+        <div className="hidden lg:flex justify-end px-10 pt-5">
+          <LanguageToggle />
+        </div>
+
+        <div className="max-w-[1160px] mx-auto px-4 sm:px-6 lg:px-10 py-6 lg:pt-3 lg:pb-10">
           {activeSection === 'overview' ? (
             <OverviewSection
               cars={cars}
@@ -373,8 +412,10 @@ function SlotLabApp() {
 
 export default function App() {
   return (
-    <ErrorBoundary>
-      <SlotLabApp />
-    </ErrorBoundary>
+    <LanguageProvider>
+      <ErrorBoundary>
+        <SlotLabApp />
+      </ErrorBoundary>
+    </LanguageProvider>
   );
 }
