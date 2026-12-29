@@ -1,11 +1,19 @@
-import type {
-  Car,
-  CarInput,
-  TestSession,
-  TestSessionInput,
-  Track,
-  TrackInput,
-  UserPrefs,
+import {
+  BALLAST_PLACEMENTS,
+  CHASSIS_FLOATS,
+  FRONT_WHEELS_CONTACTS,
+  GRIP_LEVELS,
+  LANE_COUNTS,
+  POD_FLOATS,
+  POD_TYPES,
+  TRACK_TYPES,
+  type Car,
+  type CarInput,
+  type TestSession,
+  type TestSessionInput,
+  type Track,
+  type TrackInput,
+  type UserPrefs,
 } from '../types';
 import { calculateBenchMetrics, generateId, round } from '../utils/calculations';
 
@@ -296,6 +304,304 @@ export function saveLocalPrefs(updates: {
   };
   writeJson(KEYS.prefs, next);
   return next;
+}
+
+export function clearAllLocalData(): UserPrefs {
+  try {
+    window.localStorage.removeItem(KEYS.cars);
+    window.localStorage.removeItem(KEYS.tracks);
+    window.localStorage.removeItem(KEYS.sessions);
+    window.localStorage.removeItem(KEYS.prefs);
+  } catch {
+    throw new Error('Kon de lokale browseropslag (LocalStorage) niet wissen.');
+  }
+  return {
+    ownerId: LOCAL_OWNER_ID,
+    defaultRollerDiameterMm: 25,
+    demoSeeded: false,
+    updatedAt: nowIso(),
+  };
+}
+
+export interface SlotLabBackup {
+  app: 'SlotLab';
+  version: 1;
+  exportedAt: string;
+  cars: Car[];
+  tracks: Track[];
+  sessions: TestSession[];
+  prefs: {
+    defaultRollerDiameterMm: number;
+    demoSeeded: boolean;
+  };
+}
+
+function asFiniteNumber(value: unknown, fallback = 0): number {
+  const num = Number(value);
+  return Number.isFinite(num) ? num : fallback;
+}
+
+function asString(value: unknown, maxLen: number, fallback = ''): string {
+  return typeof value === 'string' ? value.trim().slice(0, maxLen) : fallback;
+}
+
+function asEnum<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
+  return typeof value === 'string' && (allowed as readonly string[]).includes(value)
+    ? (value as T)
+    : fallback;
+}
+
+export function exportLocalBackup(): SlotLabBackup {
+  const prefs = loadLocalPrefs();
+  return {
+    app: 'SlotLab',
+    version: 1,
+    exportedAt: nowIso(),
+    cars: loadLocalCars(),
+    tracks: loadLocalTracks(),
+    sessions: loadLocalTestSessions(),
+    prefs: {
+      defaultRollerDiameterMm: prefs.defaultRollerDiameterMm,
+      demoSeeded: prefs.demoSeeded,
+    },
+  };
+}
+
+export function downloadLocalBackup(): { filename: string; backup: SlotLabBackup } {
+  const backup = exportLocalBackup();
+  const datePart = new Date().toISOString().slice(0, 10);
+  const filename = `slotlab-backup-${datePart}.json`;
+  const json = JSON.stringify(backup, null, 2);
+  const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.style.display = 'none';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return { filename, backup };
+}
+
+export function parseAndValidateBackup(rawText: string, isEn = false): SlotLabBackup {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    throw new Error(
+      isEn
+        ? 'The selected file is not valid JSON.'
+        : 'Het gekozen bestand is geen geldig JSON-bestand.'
+    );
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error(
+      isEn
+        ? 'Invalid backup file format.'
+        : 'Ongeldig formaat van het backup-bestand.'
+    );
+  }
+
+  const obj = parsed as Record<string, unknown>;
+
+  if (obj.app !== undefined && obj.app !== 'SlotLab') {
+    throw new Error(
+      isEn
+        ? 'This JSON file is not a SlotLab backup.'
+        : 'Dit JSON-bestand is geen geldige SlotLab-backup.'
+    );
+  }
+
+  if (!Array.isArray(obj.cars) || !Array.isArray(obj.tracks) || !Array.isArray(obj.sessions)) {
+    throw new Error(
+      isEn
+        ? 'Backup is missing cars, tracks, or test sessions.'
+        : 'De backup mist auto’s, banen of testsessies.'
+    );
+  }
+
+  const stamp = nowIso();
+
+  const cars: Car[] = obj.cars
+    .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object' && !Array.isArray(item))
+    .map((c) => {
+      const id = asString(c.id, 120) || generateId();
+      const bodyG = round(Math.max(0, asFiniteNumber(c.bodyWeightGrams, 0)), 1);
+      const chassisG = round(Math.max(0, asFiniteNumber(c.chassisWeightGrams, 0)), 1);
+      const totalG =
+        bodyG + chassisG > 0
+          ? round(bodyG + chassisG, 1)
+          : round(Math.max(0, asFiniteNumber(c.weightGrams, 0)), 1);
+      return {
+        id,
+        ownerId: LOCAL_OWNER_ID,
+        name: asString(c.name, 80, isEn ? 'Unnamed car' : 'Naamloze auto'),
+        brand: asString(c.brand, 50, 'Overig'),
+        motorRpm: Math.max(0, asFiniteNumber(c.motorRpm, 0)),
+        podType: asEnum(c.podType, POD_TYPES, 'Inline'),
+        pinionTeeth: Math.max(1, asFiniteNumber(c.pinionTeeth, 11)),
+        gearTeeth: Math.max(1, asFiniteNumber(c.gearTeeth, 32)),
+        rearTireDiameterMm: round(Math.max(1, asFiniteNumber(c.rearTireDiameterMm, 20)), 2),
+        rearTireWidthMm: round(Math.max(0, asFiniteNumber(c.rearTireWidthMm, 10)), 2),
+        rearTireCompound: asString(c.rearTireCompound, 60),
+        magnetDownforceG: round(Math.max(0, asFiniteNumber(c.magnetDownforceG, 0)), 1),
+        weightGrams: totalG,
+        bodyWeightGrams: bodyG,
+        chassisWeightGrams: chassisG,
+        ballastPlacement: asEnum(c.ballastPlacement, BALLAST_PLACEMENTS, 'Geen lood'),
+        chassisFloat: asEnum(c.chassisFloat, CHASSIS_FLOATS, 'Vast (0 slagen)'),
+        podFloat: asEnum(c.podFloat, POD_FLOATS, 'Vast (0 slagen)'),
+        frontWheelsContact: asEnum(c.frontWheelsContact, FRONT_WHEELS_CONTACTS, 'Raken licht (tripod)'),
+        benchRollerRpm: round(Math.max(0, asFiniteNumber(c.benchRollerRpm, 0)), 0),
+        benchRollerDiameterMm: round(Math.max(1, asFiniteNumber(c.benchRollerDiameterMm, 25)), 2),
+        benchMotorRpm: round(Math.max(0, asFiniteNumber(c.benchMotorRpm, 0)), 0),
+        benchSpeedKmh: round(Math.max(0, asFiniteNumber(c.benchSpeedKmh, 0)), 2),
+        benchIndexPct: round(Math.max(0, asFiniteNumber(c.benchIndexPct, 0)), 1),
+        notes: asString(c.notes, 500),
+        createdAt: typeof c.createdAt === 'string' ? c.createdAt : stamp,
+        updatedAt: typeof c.updatedAt === 'string' ? c.updatedAt : stamp,
+      };
+    });
+
+  const tracks: Track[] = obj.tracks
+    .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object' && !Array.isArray(item))
+    .map((t) => {
+      const rawLane = asFiniteNumber(t.laneCount, 4);
+      const laneCount = (LANE_COUNTS as readonly number[]).includes(rawLane)
+        ? (rawLane as 2 | 4 | 6 | 8)
+        : 4;
+      return {
+        id: asString(t.id, 120) || generateId(),
+        ownerId: LOCAL_OWNER_ID,
+        name: asString(t.name, 80, isEn ? 'Unnamed track' : 'Naamloze baan'),
+        trackType: asEnum(t.trackType, TRACK_TYPES, 'Overig'),
+        laneCount,
+        lengthMeters: round(Math.max(0, asFiniteNumber(t.lengthMeters, 0)), 2),
+        voltage: round(Math.max(0, asFiniteNumber(t.voltage, 12)), 1),
+        gripLevel: asEnum(t.gripLevel, GRIP_LEVELS, 'Gemiddeld'),
+        notes: asString(t.notes, 500),
+        createdAt: typeof t.createdAt === 'string' ? t.createdAt : stamp,
+        updatedAt: typeof t.updatedAt === 'string' ? t.updatedAt : stamp,
+      };
+    });
+
+  const sessions: TestSession[] = obj.sessions
+    .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object' && !Array.isArray(item))
+    .map((s): TestSession | null => {
+      const rawLanes = Array.isArray(s.lanes)
+        ? s.lanes
+            .filter((l): l is Record<string, unknown> => Boolean(l) && typeof l === 'object' && !Array.isArray(l))
+            .map((l) => ({
+              lane: asFiniteNumber(l.lane, 1),
+              bestLapSec: asFiniteNumber(l.bestLapSec, 0),
+              avgLapSec: asFiniteNumber(l.avgLapSec, 0),
+              deslots: asFiniteNumber(l.deslots, 0),
+              note: asString(l.note, 120),
+            }))
+        : [];
+      const validLanes = normalizeLanes(rawLanes);
+      if (validLanes.length === 0) return null;
+
+      const bestLaneEntry = validLanes.reduce((best, cur) =>
+        cur.bestLapSec < best.bestLapSec ? cur : best
+      );
+      const worstLap = Math.max(...validLanes.map((l) => l.bestLapSec));
+      const avgLapSec =
+        validLanes.reduce((sum, l) => sum + l.bestLapSec, 0) / validLanes.length;
+      const totalDeslots = validLanes.reduce((sum, l) => sum + l.deslots, 0);
+
+      const rawLaneCount = asFiniteNumber(s.laneCount, 4);
+      const laneCount = (LANE_COUNTS as readonly number[]).includes(rawLaneCount)
+        ? (rawLaneCount as 2 | 4 | 6 | 8)
+        : 4;
+
+      const snap =
+        s.setupSnapshot && typeof s.setupSnapshot === 'object' && !Array.isArray(s.setupSnapshot)
+          ? (s.setupSnapshot as Record<string, unknown>)
+          : {};
+
+      return {
+        id: asString(s.id, 120) || generateId(),
+        ownerId: LOCAL_OWNER_ID,
+        carId: asString(s.carId, 120),
+        carName: asString(s.carName, 80, isEn ? 'Unnamed car' : 'Naamloze auto'),
+        carBrand: asString(s.carBrand, 50),
+        trackId: asString(s.trackId, 120),
+        trackName: asString(s.trackName, 80, isEn ? 'Unnamed track' : 'Naamloze baan'),
+        trackType: asEnum(s.trackType, TRACK_TYPES, 'Overig'),
+        laneCount,
+        sessionLabel: asString(s.sessionLabel, 80),
+        testedAt: asString(s.testedAt, 30, stamp.slice(0, 10)),
+        lanes: validLanes,
+        bestLapSec: round(bestLaneEntry.bestLapSec, 3),
+        avgLapSec: round(avgLapSec, 3),
+        bestLane: bestLaneEntry.lane,
+        laneSpreadSec: round(worstLap - bestLaneEntry.bestLapSec, 3),
+        totalDeslots,
+        setupSnapshot: {
+          podType: asEnum(snap.podType, POD_TYPES, 'Inline'),
+          pinionTeeth: Math.max(1, asFiniteNumber(snap.pinionTeeth, 11)),
+          gearTeeth: Math.max(1, asFiniteNumber(snap.gearTeeth, 32)),
+          rearTireDiameterMm: round(Math.max(1, asFiniteNumber(snap.rearTireDiameterMm, 20)), 2),
+          rearTireWidthMm: round(Math.max(0, asFiniteNumber(snap.rearTireWidthMm, 10)), 2),
+          magnetDownforceG: round(Math.max(0, asFiniteNumber(snap.magnetDownforceG, 0)), 1),
+          ballastPlacement: asEnum(snap.ballastPlacement, BALLAST_PLACEMENTS, 'Geen lood'),
+          chassisFloat: asEnum(snap.chassisFloat, CHASSIS_FLOATS, 'Vast (0 slagen)'),
+          podFloat: asEnum(snap.podFloat, POD_FLOATS, 'Vast (0 slagen)'),
+          frontWheelsContact: asEnum(snap.frontWheelsContact, FRONT_WHEELS_CONTACTS, 'Raken licht (tripod)'),
+          motorRpm: Math.max(0, asFiniteNumber(snap.motorRpm, 0)),
+          benchMotorRpm: Math.max(0, asFiniteNumber(snap.benchMotorRpm, 0)),
+          benchIndexPct: round(Math.max(0, asFiniteNumber(snap.benchIndexPct, 0)), 1),
+        },
+        notes: asString(s.notes, 500),
+        createdAt: typeof s.createdAt === 'string' ? s.createdAt : stamp,
+        updatedAt: typeof s.updatedAt === 'string' ? s.updatedAt : stamp,
+      } satisfies TestSession;
+    })
+    .filter((item): item is TestSession => item !== null);
+
+  const rawPrefs =
+    obj.prefs && typeof obj.prefs === 'object' && !Array.isArray(obj.prefs)
+      ? (obj.prefs as Record<string, unknown>)
+      : {};
+  const roller = asFiniteNumber(rawPrefs.defaultRollerDiameterMm, 25);
+
+  return {
+    app: 'SlotLab',
+    version: 1,
+    exportedAt: typeof obj.exportedAt === 'string' ? obj.exportedAt : stamp,
+    cars: cars.sort((a, b) => a.name.localeCompare(b.name, 'nl')),
+    tracks: tracks.sort((a, b) => a.name.localeCompare(b.name, 'nl')),
+    sessions: sessions.sort((a, b) => b.testedAt.localeCompare(a.testedAt)),
+    prefs: {
+      defaultRollerDiameterMm: roller > 0 && roller <= 200 ? round(roller, 2) : 25,
+      demoSeeded: Boolean(rawPrefs.demoSeeded),
+    },
+  };
+}
+
+export function restoreLocalBackup(backup: SlotLabBackup): {
+  cars: Car[];
+  tracks: Track[];
+  sessions: TestSession[];
+  prefs: UserPrefs;
+} {
+  const cars = [...backup.cars].sort((a, b) => a.name.localeCompare(b.name, 'nl'));
+  const tracks = [...backup.tracks].sort((a, b) => a.name.localeCompare(b.name, 'nl'));
+  const sessions = [...backup.sessions].sort((a, b) => b.testedAt.localeCompare(a.testedAt));
+
+  writeJson(KEYS.cars, cars);
+  writeJson(KEYS.tracks, tracks);
+  writeJson(KEYS.sessions, sessions);
+  const prefs = saveLocalPrefs({
+    defaultRollerDiameterMm: backup.prefs.defaultRollerDiameterMm || 25,
+    demoSeeded: backup.prefs.demoSeeded,
+  });
+
+  return { cars, tracks, sessions, prefs };
 }
 
 export function seedLocalSampleData(): {
