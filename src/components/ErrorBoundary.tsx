@@ -31,17 +31,7 @@ export class ErrorBoundary extends Component<Props, State> {
 
   render() {
     if (this.state.hasError) {
-      let readableMessage = this.state.message;
-      try {
-        const parsed = JSON.parse(this.state.message);
-        if (parsed && typeof parsed.error === 'string') {
-          readableMessage = parsed.error.includes('Missing or insufficient permissions')
-            ? 'Geen toegang tot deze gegevens in de database. Log opnieuw in met een geverifieerd Google-account.'
-            : parsed.error;
-        }
-      } catch {
-        // Keep raw message
-      }
+      const readableMessage = this.state.message;
 
       return (
         <div className="min-h-screen bg-[#F4F5F7] flex items-center justify-center p-6">

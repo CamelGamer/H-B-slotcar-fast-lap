@@ -1,44 +1,66 @@
-import {
-  collection,
-  deleteDoc,
-  doc,
-  getDoc,
-  getDocs,
-  limit,
-  query,
-  serverTimestamp,
-  setDoc,
-  updateDoc,
-  where,
-  writeBatch,
-} from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../firebase';
-import type { Car, CarInput, TestSession, TestSessionInput, Track, TrackInput, UserPrefs } from '../types';
+import type {
+  Car,
+  CarInput,
+  TestSession,
+  TestSessionInput,
+  Track,
+  TrackInput,
+  UserPrefs,
+} from '../types';
 import { calculateBenchMetrics, generateId, round } from '../utils/calculations';
 
-const MAX_FETCH = 100;
+const LOCAL_OWNER_ID = 'local';
 
-export async function fetchUserCars(uid: string): Promise<Car[]> {
-  const path = 'cars';
+const KEYS = {
+  cars: 'slotlab_cars_v1',
+  tracks: 'slotlab_tracks_v1',
+  sessions: 'slotlab_sessions_v1',
+  prefs: 'slotlab_prefs_v1',
+} as const;
+
+function readJson<T>(key: string, fallback: T): T {
   try {
-    const q = query(collection(db, path), where('ownerId', '==', uid), limit(MAX_FETCH));
-    const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => ({ id: d.id, ...(d.data() as Omit<Car, 'id'>) }))
-      .sort((a, b) => a.name.localeCompare(b.name, 'nl'));
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, path);
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
   }
 }
 
-export async function saveCar(uid: string, input: CarInput, existingId?: string): Promise<string> {
+function writeJson<T>(key: string, value: T): void {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    throw new Error('Opslaan in browser-opslag (LocalStorage) is mislukt. Controleer of opslag is toegestaan.');
+  }
+}
+
+function nowIso(): string {
+  return new Date().toISOString();
+}
+
+export function loadLocalCars(): Car[] {
+  const list = readJson<Car[]>(KEYS.cars, []);
+  return Array.isArray(list)
+    ? [...list].sort((a, b) => a.name.localeCompare(b.name, 'nl'))
+    : [];
+}
+
+export function saveLocalCar(input: CarInput, existingId?: string): Car[] {
+  const current = loadLocalCars();
   const id = existingId || generateId();
-  const path = `cars/${id}`;
   const bodyG = round(Math.max(0, Number(input.bodyWeightGrams ?? 0)), 1);
   const chassisG = round(Math.max(0, Number(input.chassisWeightGrams ?? 0)), 1);
-  const totalG = bodyG + chassisG > 0 ? round(bodyG + chassisG, 1) : round(Number(input.weightGrams || 0), 1);
+  const totalG =
+    bodyG + chassisG > 0
+      ? round(bodyG + chassisG, 1)
+      : round(Number(input.weightGrams || 0), 1);
 
-  const safePayload = {
+  const existing = existingId ? current.find((c) => c.id === existingId) : undefined;
+  const saved: Car = {
+    id,
+    ownerId: LOCAL_OWNER_ID,
     name: input.name.trim().slice(0, 80),
     brand: input.brand.trim().slice(0, 50),
     motorRpm: Number(input.motorRpm),
@@ -62,51 +84,39 @@ export async function saveCar(uid: string, input: CarInput, existingId?: string)
     benchSpeedKmh: round(Number(input.benchSpeedKmh), 2),
     benchIndexPct: round(Number(input.benchIndexPct), 1),
     notes: input.notes.trim().slice(0, 500),
-    updatedAt: serverTimestamp(),
+    createdAt: existing?.createdAt ?? nowIso(),
+    updatedAt: nowIso(),
   };
 
-  try {
-    if (existingId) {
-      await updateDoc(doc(db, 'cars', id), safePayload);
-    } else {
-      await setDoc(doc(db, 'cars', id), {
-        ownerId: uid,
-        ...safePayload,
-        createdAt: serverTimestamp(),
-      });
-    }
-    return id;
-  } catch (err) {
-    handleFirestoreError(err, existingId ? OperationType.UPDATE : OperationType.CREATE, path);
-  }
+  const next = existing
+    ? current.map((c) => (c.id === id ? saved : c))
+    : [...current, saved];
+  const sorted = next.sort((a, b) => a.name.localeCompare(b.name, 'nl'));
+  writeJson(KEYS.cars, sorted);
+  return sorted;
 }
 
-export async function removeCar(id: string): Promise<void> {
-  const path = `cars/${id}`;
-  try {
-    await deleteDoc(doc(db, 'cars', id));
-  } catch (err) {
-    handleFirestoreError(err, OperationType.DELETE, path);
-  }
+export function deleteLocalCar(id: string): Car[] {
+  const next = loadLocalCars().filter((c) => c.id !== id);
+  writeJson(KEYS.cars, next);
+  return next;
 }
 
-export async function fetchUserTracks(uid: string): Promise<Track[]> {
-  const path = 'tracks';
-  try {
-    const q = query(collection(db, path), where('ownerId', '==', uid), limit(MAX_FETCH));
-    const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => ({ id: d.id, ...(d.data() as Omit<Track, 'id'>) }))
-      .sort((a, b) => a.name.localeCompare(b.name, 'nl'));
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, path);
-  }
+export function loadLocalTracks(): Track[] {
+  const list = readJson<Track[]>(KEYS.tracks, []);
+  return Array.isArray(list)
+    ? [...list].sort((a, b) => a.name.localeCompare(b.name, 'nl'))
+    : [];
 }
 
-export async function saveTrack(uid: string, input: TrackInput, existingId?: string): Promise<string> {
+export function saveLocalTrack(input: TrackInput, existingId?: string): Track[] {
+  const current = loadLocalTracks();
   const id = existingId || generateId();
-  const path = `tracks/${id}`;
-  const safePayload = {
+  const existing = existingId ? current.find((t) => t.id === existingId) : undefined;
+
+  const saved: Track = {
+    id,
+    ownerId: LOCAL_OWNER_ID,
     name: input.name.trim().slice(0, 80),
     trackType: input.trackType,
     laneCount: Number(input.laneCount) as 2 | 4 | 6 | 8,
@@ -114,52 +124,35 @@ export async function saveTrack(uid: string, input: TrackInput, existingId?: str
     voltage: round(Number(input.voltage || 0), 1),
     gripLevel: input.gripLevel,
     notes: input.notes.trim().slice(0, 500),
-    updatedAt: serverTimestamp(),
+    createdAt: existing?.createdAt ?? nowIso(),
+    updatedAt: nowIso(),
   };
 
-  try {
-    if (existingId) {
-      await updateDoc(doc(db, 'tracks', id), safePayload);
-    } else {
-      await setDoc(doc(db, 'tracks', id), {
-        ownerId: uid,
-        ...safePayload,
-        createdAt: serverTimestamp(),
-      });
-    }
-    return id;
-  } catch (err) {
-    handleFirestoreError(err, existingId ? OperationType.UPDATE : OperationType.CREATE, path);
-  }
+  const next = existing
+    ? current.map((t) => (t.id === id ? saved : t))
+    : [...current, saved];
+  const sorted = next.sort((a, b) => a.name.localeCompare(b.name, 'nl'));
+  writeJson(KEYS.tracks, sorted);
+  return sorted;
 }
 
-export async function removeTrack(id: string): Promise<void> {
-  const path = `tracks/${id}`;
-  try {
-    await deleteDoc(doc(db, 'tracks', id));
-  } catch (err) {
-    handleFirestoreError(err, OperationType.DELETE, path);
-  }
+export function deleteLocalTrack(id: string): Track[] {
+  const next = loadLocalTracks().filter((t) => t.id !== id);
+  writeJson(KEYS.tracks, next);
+  return next;
 }
 
-export async function fetchUserTestSessions(uid: string): Promise<TestSession[]> {
-  const path = 'testSessions';
-  try {
-    const q = query(collection(db, path), where('ownerId', '==', uid), limit(MAX_FETCH));
-    const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => ({ id: d.id, ...(d.data() as Omit<TestSession, 'id'>) }))
-      .sort((a, b) => b.testedAt.localeCompare(a.testedAt));
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, path);
-  }
+export function loadLocalTestSessions(): TestSession[] {
+  const list = readJson<TestSession[]>(KEYS.sessions, []);
+  return Array.isArray(list)
+    ? [...list].sort((a, b) => b.testedAt.localeCompare(a.testedAt))
+    : [];
 }
 
-export async function createTestSession(uid: string, input: TestSessionInput): Promise<string> {
-  const id = generateId();
-  const path = `testSessions/${id}`;
-  const validLanes = input.lanes
+function normalizeLanes(lanes: TestSession['lanes']): TestSession['lanes'] {
+  return lanes
     .filter((l) => Number.isFinite(l.bestLapSec) && l.bestLapSec >= 0.5 && l.bestLapSec <= 300)
+    .sort((a, b) => a.lane - b.lane)
     .slice(0, 8)
     .map((l) => ({
       lane: Number(l.lane),
@@ -168,7 +161,10 @@ export async function createTestSession(uid: string, input: TestSessionInput): P
       deslots: Math.max(0, Math.min(500, Math.round(Number(l.deslots || 0)))),
       note: (l.note || '').trim().slice(0, 120),
     }));
+}
 
+export function createLocalTestSession(input: TestSessionInput): TestSession[] {
+  const validLanes = normalizeLanes(input.lanes);
   if (validLanes.length === 0) {
     throw new Error('Vul minimaal één geldige rondetijd in (tussen 0,5 en 300 seconden).');
   }
@@ -181,8 +177,9 @@ export async function createTestSession(uid: string, input: TestSessionInput): P
     validLanes.reduce((sum, l) => sum + l.bestLapSec, 0) / validLanes.length;
   const totalDeslots = validLanes.reduce((sum, l) => sum + l.deslots, 0);
 
-  const payload = {
-    ownerId: uid,
+  const session: TestSession = {
+    id: generateId(),
+    ownerId: LOCAL_OWNER_ID,
     carId: input.car.id,
     carName: input.car.name.slice(0, 80),
     carBrand: input.car.brand.slice(0, 50),
@@ -214,19 +211,18 @@ export async function createTestSession(uid: string, input: TestSessionInput): P
       benchIndexPct: input.car.benchIndexPct,
     },
     notes: input.notes.trim().slice(0, 500),
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
+    createdAt: nowIso(),
+    updatedAt: nowIso(),
   };
 
-  try {
-    await setDoc(doc(db, 'testSessions', id), payload);
-    return id;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, path);
-  }
+  const next = [session, ...loadLocalTestSessions()].sort((a, b) =>
+    b.testedAt.localeCompare(a.testedAt)
+  );
+  writeJson(KEYS.sessions, next);
+  return next;
 }
 
-export async function updateTestSession(
+export function updateLocalTestSession(
   existing: TestSession,
   updates: {
     sessionLabel: string;
@@ -234,20 +230,8 @@ export async function updateTestSession(
     lanes: TestSession['lanes'];
     notes: string;
   }
-): Promise<void> {
-  const path = `testSessions/${existing.id}`;
-  const validLanes = updates.lanes
-    .filter((l) => Number.isFinite(l.bestLapSec) && l.bestLapSec >= 0.5 && l.bestLapSec <= 300)
-    .sort((a, b) => a.lane - b.lane)
-    .slice(0, 8)
-    .map((l) => ({
-      lane: Number(l.lane),
-      bestLapSec: round(Number(l.bestLapSec), 3),
-      avgLapSec: round(Number(l.avgLapSec || 0), 3),
-      deslots: Math.max(0, Math.min(500, Math.round(Number(l.deslots || 0)))),
-      note: (l.note || '').trim().slice(0, 120),
-    }));
-
+): TestSession[] {
+  const validLanes = normalizeLanes(updates.lanes);
   if (validLanes.length === 0) {
     throw new Error('Vul minimaal één geldige rondetijd in (tussen 0,5 en 300 seconden).');
   }
@@ -260,12 +244,8 @@ export async function updateTestSession(
     validLanes.reduce((sum, l) => sum + l.bestLapSec, 0) / validLanes.length;
   const totalDeslots = validLanes.reduce((sum, l) => sum + l.deslots, 0);
 
-  const payload = {
-    carName: existing.carName,
-    carBrand: existing.carBrand,
-    trackName: existing.trackName,
-    trackType: existing.trackType,
-    laneCount: existing.laneCount,
+  const updated: TestSession = {
+    ...existing,
     sessionLabel: updates.sessionLabel.trim().slice(0, 80),
     testedAt: updates.testedAt.trim().slice(0, 30),
     lanes: validLanes,
@@ -274,105 +254,94 @@ export async function updateTestSession(
     bestLane: bestLaneEntry.lane,
     laneSpreadSec: round(worstLap - bestLaneEntry.bestLapSec, 3),
     totalDeslots,
-    setupSnapshot: existing.setupSnapshot,
     notes: updates.notes.trim().slice(0, 500),
-    updatedAt: serverTimestamp(),
+    updatedAt: nowIso(),
   };
 
-  try {
-    await updateDoc(doc(db, 'testSessions', existing.id), payload);
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, path);
-  }
+  const next = loadLocalTestSessions()
+    .map((s) => (s.id === existing.id ? updated : s))
+    .sort((a, b) => b.testedAt.localeCompare(a.testedAt));
+  writeJson(KEYS.sessions, next);
+  return next;
 }
 
-export async function removeTestSession(id: string): Promise<void> {
-  const path = `testSessions/${id}`;
-  try {
-    await deleteDoc(doc(db, 'testSessions', id));
-  } catch (err) {
-    handleFirestoreError(err, OperationType.DELETE, path);
-  }
+export function deleteLocalTestSession(id: string): TestSession[] {
+  const next = loadLocalTestSessions().filter((s) => s.id !== id);
+  writeJson(KEYS.sessions, next);
+  return next;
 }
 
-export async function fetchUserPrefs(uid: string): Promise<UserPrefs | null> {
-  const path = `users/${uid}/meta/prefs`;
-  try {
-    const snap = await getDoc(doc(db, 'users', uid, 'meta', 'prefs'));
-    return snap.exists() ? (snap.data() as UserPrefs) : null;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.GET, path);
-  }
+export function loadLocalPrefs(): UserPrefs {
+  const stored = readJson<Partial<UserPrefs> | null>(KEYS.prefs, null);
+  return {
+    ownerId: LOCAL_OWNER_ID,
+    defaultRollerDiameterMm:
+      stored && Number(stored.defaultRollerDiameterMm) > 0
+        ? round(Number(stored.defaultRollerDiameterMm), 2)
+        : 25,
+    demoSeeded: Boolean(stored?.demoSeeded),
+    updatedAt: stored?.updatedAt ?? nowIso(),
+  };
 }
 
-export async function saveUserPrefs(
-  uid: string,
-  updates: { defaultRollerDiameterMm: number; demoSeeded: boolean },
-  exists: boolean
-): Promise<void> {
-  const path = `users/${uid}/meta/prefs`;
-  try {
-    if (exists) {
-      await updateDoc(doc(db, 'users', uid, 'meta', 'prefs'), {
-        defaultRollerDiameterMm: round(updates.defaultRollerDiameterMm, 2),
-        demoSeeded: updates.demoSeeded,
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      await setDoc(doc(db, 'users', uid, 'meta', 'prefs'), {
-        ownerId: uid,
-        defaultRollerDiameterMm: round(updates.defaultRollerDiameterMm, 2),
-        demoSeeded: updates.demoSeeded,
-        updatedAt: serverTimestamp(),
-      });
-    }
-  } catch (err) {
-    handleFirestoreError(err, exists ? OperationType.UPDATE : OperationType.CREATE, path);
-  }
+export function saveLocalPrefs(updates: {
+  defaultRollerDiameterMm: number;
+  demoSeeded: boolean;
+}): UserPrefs {
+  const next: UserPrefs = {
+    ownerId: LOCAL_OWNER_ID,
+    defaultRollerDiameterMm: round(updates.defaultRollerDiameterMm, 2),
+    demoSeeded: updates.demoSeeded,
+    updatedAt: nowIso(),
+  };
+  writeJson(KEYS.prefs, next);
+  return next;
 }
 
-/**
- * Explicit user-triggered demo seeding (total 9 docs <= 10 limit, guarded by prefs.demoSeeded).
- */
-export async function seedSampleData(uid: string, prefsExist: boolean): Promise<void> {
-  const path = 'batch/seed';
-  try {
-    const batch = writeBatch(db);
-    const car1Id = `demo_car_slotit_962`;
-    const car2Id = `demo_car_nsr_corvette`;
-    const car3Id = `demo_car_sideways_huracan`;
-    const track1Id = `demo_track_catalunya`;
-    const track2Id = `demo_track_zolder_hout`;
+export function seedLocalSampleData(): {
+  cars: Car[];
+  tracks: Track[];
+  sessions: TestSession[];
+  prefs: UserPrefs;
+} {
+  const car1Id = 'demo_car_slotit_962';
+  const car2Id = 'demo_car_nsr_corvette';
+  const car3Id = 'demo_car_sideways_huracan';
+  const track1Id = 'demo_track_catalunya';
+  const track2Id = 'demo_track_zolder_hout';
+  const stamp = nowIso();
 
-    const c1Calc = calculateBenchMetrics({
-      rearTireDiameterMm: 20.0,
-      pinionTeeth: 11,
-      gearTeeth: 36,
-      factoryMotorRpm: 23000,
-      benchRollerRpm: 5143,
-      rollerDiameterMm: 25,
-    });
+  const c1Calc = calculateBenchMetrics({
+    rearTireDiameterMm: 20.0,
+    pinionTeeth: 11,
+    gearTeeth: 36,
+    factoryMotorRpm: 23000,
+    benchRollerRpm: 5143,
+    rollerDiameterMm: 25,
+  });
 
-    const c2Calc = calculateBenchMetrics({
-      rearTireDiameterMm: 20.5,
-      pinionTeeth: 11,
-      gearTeeth: 31,
-      factoryMotorRpm: 25000,
-      benchRollerRpm: 6820,
-      rollerDiameterMm: 25,
-    });
+  const c2Calc = calculateBenchMetrics({
+    rearTireDiameterMm: 20.5,
+    pinionTeeth: 11,
+    gearTeeth: 31,
+    factoryMotorRpm: 25000,
+    benchRollerRpm: 6820,
+    rollerDiameterMm: 25,
+  });
 
-    const c3Calc = calculateBenchMetrics({
-      rearTireDiameterMm: 19.6,
-      pinionTeeth: 11,
-      gearTeeth: 28,
-      factoryMotorRpm: 21500,
-      benchRollerRpm: 5890,
-      rollerDiameterMm: 25,
-    });
+  const c3Calc = calculateBenchMetrics({
+    rearTireDiameterMm: 19.6,
+    pinionTeeth: 11,
+    gearTeeth: 28,
+    factoryMotorRpm: 21500,
+    benchRollerRpm: 5890,
+    rollerDiameterMm: 25,
+  });
 
-    batch.set(doc(db, 'cars', car1Id), {
-      ownerId: uid,
+  const demoCars: Car[] = [
+    {
+      id: car1Id,
+      ownerId: LOCAL_OWNER_ID,
       name: 'Porsche 962C KH',
       brand: 'Slot.it',
       motorRpm: 23000,
@@ -396,12 +365,12 @@ export async function seedSampleData(uid: string, prefsExist: boolean): Promise<
       benchSpeedKmh: round(c1Calc.measuredSpeedKmh, 2),
       benchIndexPct: round(c1Calc.indexPct, 1),
       notes: 'Referentieauto met C1 banden, stabiel op zowel Ninco als hout.',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-
-    batch.set(doc(db, 'cars', car2Id), {
-      ownerId: uid,
+      createdAt: stamp,
+      updatedAt: stamp,
+    },
+    {
+      id: car2Id,
+      ownerId: LOCAL_OWNER_ID,
       name: 'Corvette C7R GT3',
       brand: 'NSR',
       motorRpm: 25000,
@@ -425,12 +394,12 @@ export async function seedSampleData(uid: string, prefsExist: boolean): Promise<
       benchSpeedKmh: round(c2Calc.measuredSpeedKmh, 2),
       benchIndexPct: round(c2Calc.indexPct, 1),
       notes: 'Veel trekkracht uit langzame bochten dankzij Anglewinder.',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-
-    batch.set(doc(db, 'cars', car3Id), {
-      ownerId: uid,
+      createdAt: stamp,
+      updatedAt: stamp,
+    },
+    {
+      id: car3Id,
+      ownerId: LOCAL_OWNER_ID,
       name: 'Lamborghini Huracán GT3',
       brand: 'Sideways',
       motorRpm: 21500,
@@ -454,12 +423,15 @@ export async function seedSampleData(uid: string, prefsExist: boolean): Promise<
       benchSpeedKmh: round(c3Calc.measuredSpeedKmh, 2),
       benchIndexPct: round(c3Calc.indexPct, 1),
       notes: 'Baby Raptor motor, erg vloeiend op houten baan.',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+      createdAt: stamp,
+      updatedAt: stamp,
+    },
+  ];
 
-    batch.set(doc(db, 'tracks', track1Id), {
-      ownerId: uid,
+  const demoTracks: Track[] = [
+    {
+      id: track1Id,
+      ownerId: LOCAL_OWNER_ID,
       name: 'Catalunya',
       trackType: 'Ninco',
       laneCount: 4,
@@ -467,12 +439,12 @@ export async function seedSampleData(uid: string, prefsExist: boolean): Promise<
       voltage: 12.0,
       gripLevel: 'Hoog / Rubberlaag',
       notes: 'Typisch Ninco circuit met lang recht stuk en technische haarspeldbochten.',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-
-    batch.set(doc(db, 'tracks', track2Id), {
-      ownerId: uid,
+      createdAt: stamp,
+      updatedAt: stamp,
+    },
+    {
+      id: track2Id,
+      ownerId: LOCAL_OWNER_ID,
       name: 'Clubbaan Zolder',
       trackType: 'Hout',
       laneCount: 4,
@@ -480,17 +452,15 @@ export async function seedSampleData(uid: string, prefsExist: boolean): Promise<
       voltage: 13.0,
       gripLevel: 'Gemiddeld',
       notes: 'Vlakke houten baan met koperen braid, uitsluitend no-mag rijden.',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+      createdAt: stamp,
+      updatedAt: stamp,
+    },
+  ];
 
-    await batch.commit();
-
-    const sessionsBatch = writeBatch(db);
-
-    // 3 realistic sessions referencing already-committed cars and tracks
-    sessionsBatch.set(doc(db, 'testSessions', 'demo_test_1'), {
-      ownerId: uid,
+  const demoSessions: TestSession[] = [
+    {
+      id: 'demo_test_1',
+      ownerId: LOCAL_OWNER_ID,
       carId: car1Id,
       carName: 'Porsche 962C KH',
       carBrand: 'Slot.it',
@@ -527,12 +497,12 @@ export async function seedSampleData(uid: string, prefsExist: boolean): Promise<
         benchIndexPct: round(c1Calc.indexPct, 1),
       },
       notes: 'Goede baseline voor Ninco no-mag.',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-
-    sessionsBatch.set(doc(db, 'testSessions', 'demo_test_2'), {
-      ownerId: uid,
+      createdAt: stamp,
+      updatedAt: stamp,
+    },
+    {
+      id: 'demo_test_2',
+      ownerId: LOCAL_OWNER_ID,
       carId: car2Id,
       carName: 'Corvette C7R GT3',
       carBrand: 'NSR',
@@ -569,12 +539,12 @@ export async function seedSampleData(uid: string, prefsExist: boolean): Promise<
         benchIndexPct: round(c2Calc.indexPct, 1),
       },
       notes: 'Zeer snel dankzij lichte magneet en bredere achterbanden.',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-
-    sessionsBatch.set(doc(db, 'testSessions', 'demo_test_3'), {
-      ownerId: uid,
+      createdAt: stamp,
+      updatedAt: stamp,
+    },
+    {
+      id: 'demo_test_3',
+      ownerId: LOCAL_OWNER_ID,
       carId: car3Id,
       carName: 'Lamborghini Huracán GT3',
       carBrand: 'Sideways',
@@ -611,29 +581,42 @@ export async function seedSampleData(uid: string, prefsExist: boolean): Promise<
         benchIndexPct: round(c3Calc.indexPct, 1),
       },
       notes: 'Super betrouwbaar door losse pod zonder schroeven achter.',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+      createdAt: stamp,
+      updatedAt: stamp,
+    },
+  ];
 
-    // Mark demoSeeded flag (total docs written across both batches = 9)
-    const prefsRef = doc(db, 'users', uid, 'meta', 'prefs');
-    if (prefsExist) {
-      sessionsBatch.update(prefsRef, {
-        defaultRollerDiameterMm: 25,
-        demoSeeded: true,
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      sessionsBatch.set(prefsRef, {
-        ownerId: uid,
-        defaultRollerDiameterMm: 25,
-        demoSeeded: true,
-        updatedAt: serverTimestamp(),
-      });
-    }
+  const existingCars = loadLocalCars();
+  const existingTracks = loadLocalTracks();
+  const existingSessions = loadLocalTestSessions();
 
-    await sessionsBatch.commit();
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, path);
-  }
+  const mergedCars = [
+    ...existingCars,
+    ...demoCars.filter((dc) => !existingCars.some((c) => c.id === dc.id)),
+  ].sort((a, b) => a.name.localeCompare(b.name, 'nl'));
+
+  const mergedTracks = [
+    ...existingTracks,
+    ...demoTracks.filter((dt) => !existingTracks.some((t) => t.id === dt.id)),
+  ].sort((a, b) => a.name.localeCompare(b.name, 'nl'));
+
+  const mergedSessions = [
+    ...existingSessions,
+    ...demoSessions.filter((ds) => !existingSessions.some((s) => s.id === ds.id)),
+  ].sort((a, b) => b.testedAt.localeCompare(a.testedAt));
+
+  writeJson(KEYS.cars, mergedCars);
+  writeJson(KEYS.tracks, mergedTracks);
+  writeJson(KEYS.sessions, mergedSessions);
+  const prefs = saveLocalPrefs({
+    defaultRollerDiameterMm: loadLocalPrefs().defaultRollerDiameterMm || 25,
+    demoSeeded: true,
+  });
+
+  return {
+    cars: mergedCars,
+    tracks: mergedTracks,
+    sessions: mergedSessions,
+    prefs,
+  };
 }
