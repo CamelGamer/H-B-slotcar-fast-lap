@@ -15,7 +15,16 @@ import {
   type TrackInput,
   type UserPrefs,
 } from '../types';
-import { calculateBenchMetrics, generateId, round } from '../utils/calculations';
+import {
+  calculateBenchMetrics,
+  clamp,
+  computeReadyWeightGrams,
+  deriveBallastPlacement,
+  generateId,
+  normalizeBallastZones,
+  round,
+  sumBallastZones,
+} from '../utils/calculations';
 
 const LOCAL_OWNER_ID = 'local';
 
@@ -60,10 +69,23 @@ export function saveLocalCar(input: CarInput, existingId?: string): Car[] {
   const id = existingId || generateId();
   const bodyG = round(Math.max(0, Number(input.bodyWeightGrams ?? 0)), 1);
   const chassisG = round(Math.max(0, Number(input.chassisWeightGrams ?? 0)), 1);
-  const totalG =
-    bodyG + chassisG > 0
-      ? round(bodyG + chassisG, 1)
-      : round(Number(input.weightGrams || 0), 1);
+  const normalizedZones = input.ballastZones ? normalizeBallastZones(input.ballastZones) : undefined;
+  const ballastSum = sumBallastZones(normalizedZones);
+  const totalG = computeReadyWeightGrams(
+    bodyG,
+    chassisG,
+    normalizedZones,
+    Number(input.weightGrams || 0)
+  );
+  const derivedPlacement =
+    ballastSum > 0
+      ? deriveBallastPlacement(normalizedZones, input.ballastPlacement)
+      : input.ballastPlacement;
+  const rawFrontPct = input.weightBalanceFrontPct;
+  const frontPct =
+    rawFrontPct !== undefined && rawFrontPct !== null && Number.isFinite(Number(rawFrontPct))
+      ? round(clamp(Number(rawFrontPct), 1, 99), 1)
+      : undefined;
 
   const existing = existingId ? current.find((c) => c.id === existingId) : undefined;
   const saved: Car = {
@@ -82,7 +104,9 @@ export function saveLocalCar(input: CarInput, existingId?: string): Car[] {
     weightGrams: totalG,
     bodyWeightGrams: bodyG,
     chassisWeightGrams: chassisG,
-    ballastPlacement: input.ballastPlacement,
+    ballastPlacement: derivedPlacement,
+    ...(normalizedZones ? { ballastZones: normalizedZones } : {}),
+    ...(frontPct !== undefined ? { weightBalanceFrontPct: frontPct } : {}),
     chassisFloat: input.chassisFloat,
     podFloat: input.podFloat,
     frontWheelsContact: input.frontWheelsContact,
@@ -211,6 +235,10 @@ export function createLocalTestSession(input: TestSessionInput): TestSession[] {
       rearTireWidthMm: input.car.rearTireWidthMm,
       magnetDownforceG: input.car.magnetDownforceG,
       ballastPlacement: input.car.ballastPlacement,
+      ...(input.car.ballastZones ? { ballastZones: normalizeBallastZones(input.car.ballastZones) } : {}),
+      ...(input.car.weightBalanceFrontPct !== undefined
+        ? { weightBalanceFrontPct: input.car.weightBalanceFrontPct }
+        : {}),
       chassisFloat: input.car.chassisFloat,
       podFloat: input.car.podFloat,
       frontWheelsContact: input.car.frontWheelsContact,
@@ -431,10 +459,29 @@ export function parseAndValidateBackup(rawText: string, isEn = false): SlotLabBa
       const id = asString(c.id, 120) || generateId();
       const bodyG = round(Math.max(0, asFiniteNumber(c.bodyWeightGrams, 0)), 1);
       const chassisG = round(Math.max(0, asFiniteNumber(c.chassisWeightGrams, 0)), 1);
-      const totalG =
-        bodyG + chassisG > 0
-          ? round(bodyG + chassisG, 1)
-          : round(Math.max(0, asFiniteNumber(c.weightGrams, 0)), 1);
+      const rawZones =
+        c.ballastZones && typeof c.ballastZones === 'object' && !Array.isArray(c.ballastZones)
+          ? (c.ballastZones as Record<string, unknown>)
+          : null;
+      const ballastZones = rawZones
+        ? normalizeBallastZones({
+            frontGuideG: asFiniteNumber(rawZones.frontGuideG, 0),
+            chassisWingsG: asFiniteNumber(rawZones.chassisWingsG, 0),
+            chassisCenterG: asFiniteNumber(rawZones.chassisCenterG, 0),
+            motorPodG: asFiniteNumber(rawZones.motorPodG, 0),
+          })
+        : undefined;
+      const totalG = computeReadyWeightGrams(
+        bodyG,
+        chassisG,
+        ballastZones,
+        Math.max(0, asFiniteNumber(c.weightGrams, 0))
+      );
+      const frontPctRaw = c.weightBalanceFrontPct;
+      const weightBalanceFrontPct =
+        frontPctRaw !== undefined && frontPctRaw !== null && Number.isFinite(Number(frontPctRaw))
+          ? round(clamp(Number(frontPctRaw), 1, 99), 1)
+          : undefined;
       return {
         id,
         ownerId: LOCAL_OWNER_ID,
@@ -451,7 +498,12 @@ export function parseAndValidateBackup(rawText: string, isEn = false): SlotLabBa
         weightGrams: totalG,
         bodyWeightGrams: bodyG,
         chassisWeightGrams: chassisG,
-        ballastPlacement: asEnum(c.ballastPlacement, BALLAST_PLACEMENTS, 'Geen lood'),
+        ballastPlacement:
+          ballastZones && sumBallastZones(ballastZones) > 0
+            ? deriveBallastPlacement(ballastZones, asEnum(c.ballastPlacement, BALLAST_PLACEMENTS, 'Geen lood'))
+            : asEnum(c.ballastPlacement, BALLAST_PLACEMENTS, 'Geen lood'),
+        ...(ballastZones ? { ballastZones } : {}),
+        ...(weightBalanceFrontPct !== undefined ? { weightBalanceFrontPct } : {}),
         chassisFloat: asEnum(c.chassisFloat, CHASSIS_FLOATS, 'Vast (0 slagen)'),
         podFloat: asEnum(c.podFloat, POD_FLOATS, 'Vast (0 slagen)'),
         frontWheelsContact: asEnum(c.frontWheelsContact, FRONT_WHEELS_CONTACTS, 'Raken licht (tripod)'),
@@ -549,6 +601,16 @@ export function parseAndValidateBackup(rawText: string, isEn = false): SlotLabBa
           rearTireWidthMm: round(Math.max(0, asFiniteNumber(snap.rearTireWidthMm, 10)), 2),
           magnetDownforceG: round(Math.max(0, asFiniteNumber(snap.magnetDownforceG, 0)), 1),
           ballastPlacement: asEnum(snap.ballastPlacement, BALLAST_PLACEMENTS, 'Geen lood'),
+          ...(snap.ballastZones && typeof snap.ballastZones === 'object' && !Array.isArray(snap.ballastZones)
+            ? {
+                ballastZones: normalizeBallastZones(snap.ballastZones as Record<string, unknown>),
+              }
+            : {}),
+          ...(snap.weightBalanceFrontPct !== undefined &&
+          snap.weightBalanceFrontPct !== null &&
+          Number.isFinite(Number(snap.weightBalanceFrontPct))
+            ? { weightBalanceFrontPct: round(clamp(Number(snap.weightBalanceFrontPct), 1, 99), 1) }
+            : {}),
           chassisFloat: asEnum(snap.chassisFloat, CHASSIS_FLOATS, 'Vast (0 slagen)'),
           podFloat: asEnum(snap.podFloat, POD_FLOATS, 'Vast (0 slagen)'),
           frontWheelsContact: asEnum(snap.frontWheelsContact, FRONT_WHEELS_CONTACTS, 'Raken licht (tripod)'),

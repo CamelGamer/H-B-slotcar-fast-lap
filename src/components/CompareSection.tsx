@@ -6,6 +6,8 @@ import {
   formatDelta,
   formatLapTime,
   formatNum,
+  formatWeightBalance,
+  sumBallastZones,
 } from '../utils/calculations';
 import { useLanguage } from '../utils/i18n';
 import {
@@ -18,9 +20,10 @@ interface CompareSectionProps {
   cars: Car[];
   tracks: Track[];
   sessions: TestSession[];
+  onOpenGuide?: () => void;
 }
 
-export function CompareSection({ cars, tracks, sessions }: CompareSectionProps) {
+export function CompareSection({ cars, tracks, sessions, onOpenGuide }: CompareSectionProps) {
   const { lang, isEn, tEnum } = useLanguage();
   const [selectedTrackId, setSelectedTrackId] = useState<string>(tracks[0]?.id ?? '');
   const [carAId, setCarAId] = useState<string>(cars[0]?.id ?? '');
@@ -482,9 +485,18 @@ export function CompareSection({ cars, tracks, sessions }: CompareSectionProps) 
                             : '—',
                         ],
                         [
-                          isEn ? 'Ballast' : 'Loodplaatsing',
-                          tEnum(carA.ballastPlacement),
-                          tEnum(carB.ballastPlacement),
+                          isEn ? 'Ballast' : 'Loodverdeling',
+                          sumBallastZones(carA.ballastZones) > 0
+                            ? `${formatNum(sumBallastZones(carA.ballastZones), 1)} g`
+                            : tEnum(carA.ballastPlacement),
+                          sumBallastZones(carB.ballastZones) > 0
+                            ? `${formatNum(sumBallastZones(carB.ballastZones), 1)} g`
+                            : tEnum(carB.ballastPlacement),
+                        ],
+                        [
+                          isEn ? 'Weight balance (F / R)' : 'Gewichtsbalans (V / A)',
+                          formatWeightBalance(carA.weightBalanceFrontPct, lang),
+                          formatWeightBalance(carB.weightBalanceFrontPct, lang),
                         ],
                         [
                           isEn ? 'Chassis float' : 'Chassis float',
@@ -601,25 +613,36 @@ export function CompareSection({ cars, tracks, sessions }: CompareSectionProps) 
               </h2>
               <p className="text-sm text-[#4B5563] mt-1 max-w-2xl">{trackGuide.surfaceSummary}</p>
             </div>
-            {cars.length > 0 && (
-              <div className="shrink-0">
-                <label htmlFor="adv-car-pick" className="block text-[11px] text-[#6B7280] mb-1">
-                  {isEn ? 'Check advice for car:' : 'Toets advies aan auto:'}
-                </label>
-                <select
-                  id="adv-car-pick"
-                  value={adviceCar?.id ?? ''}
-                  onChange={(e) => setAdviceCarId(e.target.value)}
-                  className="h-9 rounded-lg border border-[#D0D5DD] bg-white px-3 text-xs text-[#111827]"
+            <div className="flex flex-wrap items-end gap-3 shrink-0">
+              {onOpenGuide && (
+                <button
+                  type="button"
+                  onClick={onOpenGuide}
+                  className="h-9 px-3 rounded-lg border border-[#D0D5DD] bg-white hover:bg-[#F9FAFB] text-xs font-semibold text-[#111827] cursor-pointer whitespace-nowrap"
                 >
-                  {cars.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.brand} {c.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
+                  {isEn ? 'Open full Setup Guide →' : 'Open volledige Afstel-gids →'}
+                </button>
+              )}
+              {cars.length > 0 && (
+                <div>
+                  <label htmlFor="adv-car-pick" className="block text-[11px] text-[#6B7280] mb-1">
+                    {isEn ? 'Check advice for car:' : 'Toets advies aan auto:'}
+                  </label>
+                  <select
+                    id="adv-car-pick"
+                    value={adviceCar?.id ?? ''}
+                    onChange={(e) => setAdviceCarId(e.target.value)}
+                    className="h-9 rounded-lg border border-[#D0D5DD] bg-white px-3 text-xs text-[#111827]"
+                  >
+                    {cars.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.brand} {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 text-xs">

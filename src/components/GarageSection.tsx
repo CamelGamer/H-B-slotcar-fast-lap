@@ -10,7 +10,6 @@ import {
   X,
 } from 'lucide-react';
 import {
-  BALLAST_PLACEMENTS,
   CHASSIS_FLOATS,
   COMMON_BRANDS,
   FRONT_WHEELS_CONTACTS,
@@ -22,7 +21,18 @@ import {
   type TestSession,
   type Track,
 } from '../types';
-import { calculateBenchMetrics, formatNum, round } from '../utils/calculations';
+import {
+  EMPTY_BALLAST_ZONES,
+  calculateBenchMetrics,
+  clamp,
+  computeReadyWeightGrams,
+  deriveBallastPlacement,
+  formatNum,
+  formatWeightBalance,
+  normalizeBallastZones,
+  round,
+  sumBallastZones,
+} from '../utils/calculations';
 import { useLanguage } from '../utils/i18n';
 import { generateCarTrackAdvice } from '../utils/setupAdvisor';
 
@@ -65,6 +75,8 @@ function emptyCarInput(defaultRoller = 25): CarInput {
     bodyWeightGrams: 0,
     chassisWeightGrams: 0,
     ballastPlacement: 'Geen lood',
+    ballastZones: { ...EMPTY_BALLAST_ZONES },
+    weightBalanceFrontPct: undefined,
     chassisFloat: 'Medium float (½ slag)',
     podFloat: 'Medium float (½ slag)',
     frontWheelsContact: 'Raken licht (tripod)',
@@ -184,6 +196,10 @@ export function GarageSection({
       bodyWeightGrams: car.bodyWeightGrams ?? 0,
       chassisWeightGrams: car.chassisWeightGrams ?? 0,
       ballastPlacement: car.ballastPlacement,
+      ballastZones: car.ballastZones
+        ? normalizeBallastZones(car.ballastZones)
+        : { ...EMPTY_BALLAST_ZONES },
+      weightBalanceFrontPct: car.weightBalanceFrontPct,
       chassisFloat: car.chassisFloat,
       podFloat: car.podFloat,
       frontWheelsContact: car.frontWheelsContact,
@@ -212,13 +228,26 @@ export function GarageSection({
     try {
       const bodyG = round(Math.max(0, Number(form.bodyWeightGrams ?? 0)), 1);
       const chassisG = round(Math.max(0, Number(form.chassisWeightGrams ?? 0)), 1);
-      const totalG = bodyG + chassisG > 0 ? round(bodyG + chassisG, 1) : form.weightGrams;
+      const zones = normalizeBallastZones(form.ballastZones);
+      const ballastG = sumBallastZones(zones);
+      const totalG = computeReadyWeightGrams(bodyG, chassisG, zones, form.weightGrams);
+      const derivedPlacement =
+        ballastG > 0 ? deriveBallastPlacement(zones, form.ballastPlacement) : form.ballastPlacement;
+      const frontPct =
+        form.weightBalanceFrontPct !== undefined &&
+        form.weightBalanceFrontPct !== null &&
+        Number.isFinite(Number(form.weightBalanceFrontPct))
+          ? round(clamp(Number(form.weightBalanceFrontPct), 1, 99), 1)
+          : undefined;
       await onSaveCar(
         {
           ...form,
           brand: finalBrand,
           bodyWeightGrams: bodyG,
           chassisWeightGrams: chassisG,
+          ballastZones: zones,
+          ballastPlacement: derivedPlacement,
+          weightBalanceFrontPct: frontPct,
           weightGrams: totalG,
           benchMotorRpm: round(liveBench.measuredMotorRpm, 0),
           benchSpeedKmh: round(liveBench.measuredSpeedKmh, 2),
@@ -370,14 +399,36 @@ export function GarageSection({
                           {car.brand} · {formatNum(car.motorRpm, 0)} RPM
                         </div>
                         <div className="text-[11px] text-[#6B7280] mt-0.5">
-                          {isEn ? 'Ballast:' : 'Lood:'} {tEnum(car.ballastPlacement)} ·{' '}
-                          {isEn ? 'Front:' : 'Voor:'} {tEnum(car.frontWheelsContact)}
+                          {isEn ? 'Ballast:' : 'Lood:'}{' '}
+                          {sumBallastZones(car.ballastZones) > 0
+                            ? `${formatNum(sumBallastZones(car.ballastZones), 1)} g`
+                            : tEnum(car.ballastPlacement)}
+                          {car.weightBalanceFrontPct !== undefined && (
+                            <>
+                              {' '}
+                              ·{' '}
+                              <span
+                                className={
+                                  100 - car.weightBalanceFrontPct > 68
+                                    ? 'text-[#C81E24] font-semibold'
+                                    : 'font-mono tabular-nums text-[#374151]'
+                                }
+                              >
+                                {formatWeightBalance(car.weightBalanceFrontPct, lang)}
+                              </span>
+                            </>
+                          )}{' '}
+                          · {isEn ? 'Front:' : 'Voor:'} {tEnum(car.frontWheelsContact)}
                           {car.weightGrams > 0 && (
                             <>
                               {' '}
-                              · {formatNum(car.weightGrams, 1)} g
+                              · <span className="font-mono tabular-nums">{formatNum(car.weightGrams, 1)} g</span>
                               {(car.bodyWeightGrams ?? 0) + (car.chassisWeightGrams ?? 0) > 0 &&
-                                ` (${formatNum(car.bodyWeightGrams ?? 0, 1)}+${formatNum(car.chassisWeightGrams ?? 0, 1)})`}
+                                ` (${formatNum(car.bodyWeightGrams ?? 0, 1)}+${formatNum(car.chassisWeightGrams ?? 0, 1)}${
+                                  sumBallastZones(car.ballastZones) > 0
+                                    ? `+${formatNum(sumBallastZones(car.ballastZones), 1)}`
+                                    : ''
+                                })`}
                             </>
                           )}
                         </div>
@@ -774,12 +825,12 @@ export function GarageSection({
                 </div>
               </div>
 
-              {/* Chassis, Weight & Magnet */}
+              {/* Magnet, Base Weight & Float */}
               <div className="pt-4 border-t border-[#E4E7EC]">
                 <h3 className="text-xs font-semibold text-[#111827] mb-3">
                   {isEn
-                    ? 'Magnet, Ballast & Float Setup'
-                    : 'Magneet, Lood & Float-afstelling'}
+                    ? 'Magnet, Base Weight & Float Setup'
+                    : 'Magneet, Basisgewicht & Float-afstelling'}
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div>
@@ -818,7 +869,12 @@ export function GarageSection({
                       value={form.bodyWeightGrams ?? 0}
                       onChange={(e) => {
                         const nextBody = Number(e.target.value);
-                        const nextTotal = round(nextBody + (form.chassisWeightGrams ?? 0), 1);
+                        const nextTotal = computeReadyWeightGrams(
+                          nextBody,
+                          form.chassisWeightGrams,
+                          form.ballastZones,
+                          form.weightGrams
+                        );
                         setForm({ ...form, bodyWeightGrams: nextBody, weightGrams: nextTotal });
                       }}
                       className="w-full h-10 rounded-lg border border-[#D0D5DD] px-3 text-sm font-mono tabular-nums"
@@ -840,7 +896,12 @@ export function GarageSection({
                       value={form.chassisWeightGrams ?? 0}
                       onChange={(e) => {
                         const nextChassis = Number(e.target.value);
-                        const nextTotal = round((form.bodyWeightGrams ?? 0) + nextChassis, 1);
+                        const nextTotal = computeReadyWeightGrams(
+                          form.bodyWeightGrams,
+                          nextChassis,
+                          form.ballastZones,
+                          form.weightGrams
+                        );
                         setForm({
                           ...form,
                           chassisWeightGrams: nextChassis,
@@ -849,45 +910,6 @@ export function GarageSection({
                       }}
                       className="w-full h-10 rounded-lg border border-[#D0D5DD] px-3 text-sm font-mono tabular-nums"
                     />
-                  </div>
-                  <div className="bg-[#F9FAFB] border border-[#E4E7EC] rounded-lg px-3 py-2 flex flex-col justify-center">
-                    <span className="text-[11px] text-[#6B7280]">
-                      {isEn ? 'Total (body + chassis)' : 'Totaal (body + chassis)'}
-                    </span>
-                    <span className="text-sm font-mono tabular-nums font-semibold text-[#111827]">
-                      {formatNum(
-                        (form.bodyWeightGrams ?? 0) + (form.chassisWeightGrams ?? 0) > 0
-                          ? (form.bodyWeightGrams ?? 0) + (form.chassisWeightGrams ?? 0)
-                          : form.weightGrams,
-                        1
-                      )}{' '}
-                      g
-                    </span>
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="car-ballast"
-                      className="block text-xs font-medium text-[#4B5563] mb-1"
-                    >
-                      {isEn ? 'Ballast placement' : 'Loodplaatsing / verdeling'}
-                    </label>
-                    <select
-                      id="car-ballast"
-                      value={form.ballastPlacement}
-                      onChange={(e) =>
-                        setForm({
-                          ...form,
-                          ballastPlacement: e.target.value as CarInput['ballastPlacement'],
-                        })
-                      }
-                      className="w-full h-10 rounded-lg border border-[#D0D5DD] px-3 text-sm bg-white"
-                    >
-                      {BALLAST_PLACEMENTS.map((b) => (
-                        <option key={b} value={b}>
-                          {tEnum(b)}
-                        </option>
-                      ))}
-                    </select>
                   </div>
                   <div>
                     <label
@@ -963,6 +985,222 @@ export function GarageSection({
                   </div>
                 </div>
               </div>
+
+              {/* 4-Zone Ballast Distribution & Weight Balance */}
+              {(() => {
+                const z = normalizeBallastZones(form.ballastZones);
+                const ballastTotal = sumBallastZones(z);
+                const readyTotal = computeReadyWeightGrams(
+                  form.bodyWeightGrams,
+                  form.chassisWeightGrams,
+                  z,
+                  form.weightGrams
+                );
+                const frontPct =
+                  form.weightBalanceFrontPct !== undefined &&
+                  form.weightBalanceFrontPct !== null &&
+                  Number.isFinite(Number(form.weightBalanceFrontPct))
+                    ? clamp(Number(form.weightBalanceFrontPct), 1, 99)
+                    : undefined;
+                const rearPct = frontPct !== undefined ? round(100 - frontPct, 1) : undefined;
+                const rearTooHeavy = rearPct !== undefined && rearPct > 68;
+
+                const updateZone = (key: keyof typeof z, rawValue: string) => {
+                  const nextVal = rawValue === '' ? 0 : Math.max(0, Number(rawValue) || 0);
+                  const nextZones = { ...z, [key]: nextVal };
+                  const nextTotal = computeReadyWeightGrams(
+                    form.bodyWeightGrams,
+                    form.chassisWeightGrams,
+                    nextZones,
+                    form.weightGrams
+                  );
+                  setForm({
+                    ...form,
+                    ballastZones: nextZones,
+                    ballastPlacement:
+                      sumBallastZones(nextZones) > 0
+                        ? deriveBallastPlacement(nextZones, form.ballastPlacement)
+                        : 'Geen lood',
+                    weightGrams: nextTotal,
+                  });
+                };
+
+                const zoneFields: {
+                  id: string;
+                  key: keyof typeof z;
+                  labelNl: string;
+                  labelEn: string;
+                  hintNl: string;
+                  hintEn: string;
+                }[] = [
+                  {
+                    id: 'ballast-front-guide',
+                    key: 'frontGuideG',
+                    labelNl: 'Vlak achter sleper / vooras (g)',
+                    labelEn: 'Just behind guide / front axle (g)',
+                    hintNl: 'Voor neusdruk & strak insturen',
+                    hintEn: 'For nose load & sharp turn-in',
+                  },
+                  {
+                    id: 'ballast-chassis-wings',
+                    key: 'chassisWingsG',
+                    labelNl: 'Hoofdchassis — Buitenranden / Zijvleugels (g)',
+                    labelEn: 'Main chassis — Outer edges / Side wings (g)',
+                    hintNl: 'Verhoogt roltraagheid tegen omrollen op Ninco',
+                    hintEn: 'Raises roll inertia to prevent tipping on Ninco',
+                  },
+                  {
+                    id: 'ballast-chassis-center',
+                    key: 'chassisCenterG',
+                    labelNl: 'Hoofdchassis — Centraal / Hartlijn (g)',
+                    labelEn: 'Main chassis — Central / Centerline (g)',
+                    hintNl: 'Laag zwaartepunt zonder extra roltraagheid',
+                    hintEn: 'Low CoG without extra roll inertia',
+                  },
+                  {
+                    id: 'ballast-motor-pod',
+                    key: 'motorPodG',
+                    labelNl: 'Vóór of op de Motorpod (g)',
+                    labelEn: 'In front of or on the Motor pod (g)',
+                    hintNl: 'Directe ongeveerde bite achter voor Policar',
+                    hintEn: 'Direct unsprung rear bite for Policar',
+                  },
+                ];
+
+                return (
+                  <div className="pt-4 border-t border-[#E4E7EC] space-y-4">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <h3 className="text-xs font-semibold text-[#111827]">
+                        {isEn
+                          ? 'Ballast Distribution (grams) & Weight Balance'
+                          : 'Loodverdeling (gram) & Gewichtsbalans'}
+                      </h3>
+                      <span className="text-[11px] font-mono tabular-nums text-[#6B7280]">
+                        {isEn ? 'Ballast total:' : 'Totaal lood:'}{' '}
+                        <strong className="text-[#111827]">{formatNum(ballastTotal, 1)} g</strong>
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      {zoneFields.map((field) => (
+                        <div
+                          key={field.key}
+                          className="rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] p-3"
+                        >
+                          <label
+                            htmlFor={field.id}
+                            className="block text-xs font-medium text-[#111827]"
+                          >
+                            {isEn ? field.labelEn : field.labelNl}
+                          </label>
+                          <p className="text-[11px] text-[#6B7280] mt-0.5 mb-2">
+                            {isEn ? field.hintEn : field.hintNl}
+                          </p>
+                          <input
+                            id={field.id}
+                            type="number"
+                            min="0"
+                            max="100"
+                            step="0.1"
+                            value={z[field.key]}
+                            onChange={(e) => updateZone(field.key, e.target.value)}
+                            className="w-full h-9 rounded-lg border border-[#D0D5DD] bg-white px-3 text-sm font-mono tabular-nums"
+                          />
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Weight Balance % + Total Ready Weight */}
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5 items-stretch">
+                      <div className="sm:col-span-4">
+                        <label
+                          htmlFor="car-balance-front"
+                          className="block text-xs font-medium text-[#4B5563] mb-1"
+                        >
+                          {isEn ? 'Front Balance (%)' : 'Balans Voor (%)'}
+                        </label>
+                        <input
+                          id="car-balance-front"
+                          type="number"
+                          min="10"
+                          max="90"
+                          step="0.5"
+                          placeholder={isEn ? 'E.g. 38' : 'Bijv. 38'}
+                          value={
+                            form.weightBalanceFrontPct !== undefined &&
+                            form.weightBalanceFrontPct !== null
+                              ? form.weightBalanceFrontPct
+                              : ''
+                          }
+                          onChange={(e) =>
+                            setForm({
+                              ...form,
+                              weightBalanceFrontPct:
+                                e.target.value === '' ? undefined : Number(e.target.value),
+                            })
+                          }
+                          className="w-full h-10 rounded-lg border border-[#D0D5DD] bg-white px-3 text-sm font-mono tabular-nums"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-4 bg-[#F9FAFB] border border-[#E4E7EC] rounded-lg px-3.5 py-2 flex flex-col justify-center">
+                        <div className="flex items-center justify-between text-[11px] text-[#6B7280]">
+                          <span>{isEn ? 'Measured balance (F / R)' : 'Balans Voor / Achter'}</span>
+                          {rearPct !== undefined && (
+                            <span className="font-mono tabular-nums">
+                              {isEn ? `Rear ${formatNum(rearPct, rearPct % 1 === 0 ? 0 : 1)}%` : `Achter ${formatNum(rearPct, rearPct % 1 === 0 ? 0 : 1)}%`}
+                            </span>
+                          )}
+                        </div>
+                        <div
+                          className={`text-sm font-mono tabular-nums font-bold mt-0.5 ${
+                            rearTooHeavy ? 'text-[#C81E24]' : 'text-[#111827]'
+                          }`}
+                        >
+                          {frontPct !== undefined ? formatWeightBalance(frontPct, lang) : '— / —'}
+                        </div>
+                        {frontPct !== undefined && rearPct !== undefined && (
+                          <div className="h-1.5 w-full bg-[#E5E7EB] rounded-full overflow-hidden mt-1.5 flex">
+                            <div
+                              className="h-full bg-[#111827]"
+                              style={{ width: `${frontPct}%` }}
+                            />
+                            <div
+                              className={`h-full ${rearTooHeavy ? 'bg-[#C81E24]' : 'bg-[#6B7280]'}`}
+                              style={{ width: `${rearPct}%` }}
+                            />
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="sm:col-span-4 bg-[#111827] text-white rounded-lg px-3.5 py-2 flex flex-col justify-center">
+                        <span className="text-[11px] text-[#D1D5DB]">
+                          {isEn ? 'Ready-to-race total' : 'Rijklaar totaalgewicht'}
+                        </span>
+                        <span className="text-base font-mono tabular-nums font-bold leading-tight mt-0.5">
+                          {formatNum(readyTotal, 1)} g
+                        </span>
+                        <span className="text-[10px] font-mono tabular-nums text-[#9CA3AF] mt-0.5">
+                          {formatNum(form.bodyWeightGrams ?? 0, 1)} +{' '}
+                          {formatNum(form.chassisWeightGrams ?? 0, 1)} + {formatNum(ballastTotal, 1)}{' '}
+                          g
+                        </span>
+                      </div>
+                    </div>
+
+                    {rearTooHeavy && (
+                      <div className="flex items-start gap-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-xs text-[#991B1B]">
+                        <AlertTriangle className="w-4 h-4 text-[#C81E24] shrink-0 mt-0.5" />
+                        <span>
+                          {isEn
+                            ? 'Too rear-heavy (>68%): risk of pendulum ("hammer") effect and guide popping out of the slot.'
+                            : 'Te zwaar achterin (>68%): risico op hamer-effect en uitwippen van de sleper.'}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* H&B Bench Snapshot */}
               <div className="pt-4 border-t border-[#E4E7EC]">

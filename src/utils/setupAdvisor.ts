@@ -1,5 +1,5 @@
 import type { Car, TestSession, Track, TrackType } from '../types';
-import { formatNum } from './calculations';
+import { formatNum, formatWeightBalance, normalizeBallastZones, sumBallastZones } from './calculations';
 import { getActiveLang, translateEnum, type Language } from './i18n';
 
 export interface TrackGuide {
@@ -465,8 +465,119 @@ export function generateCarTrackAdvice(
     });
   }
 
-  // 6. Ballast check on wood
-  if (t === 'Hout' && car.ballastPlacement === 'Geen lood') {
+  // 6. Ballast & weight balance checks (4-zone + track-specific)
+  const zones = car.ballastZones ? normalizeBallastZones(car.ballastZones) : null;
+  const totalBallastG = zones ? sumBallastZones(zones) : 0;
+  const frontPct =
+    car.weightBalanceFrontPct !== undefined && Number.isFinite(car.weightBalanceFrontPct)
+      ? car.weightBalanceFrontPct
+      : undefined;
+  const rearPct = frontPct !== undefined ? 100 - frontPct : undefined;
+
+  if (rearPct !== undefined && rearPct > 68) {
+    items.push({
+      severity: 'warning',
+      category: isEn ? 'Weight Balance' : 'Gewichtsbalans',
+      title: isEn
+        ? `Too rear-heavy (${formatWeightBalance(frontPct, lang)})`
+        : `Te zwaar achterin (>68%): ${formatWeightBalance(frontPct, lang)}`,
+      detail: isEn
+        ? 'Too rear-heavy (>68%): risk of pendulum ("hammer") effect and the guide popping out of the slot. Move ballast forward toward the guide or front axle.'
+        : 'Te zwaar achterin (>68%): risico op hamer-effect en uitwippen van de sleper. Verplaats lood verder naar voren richting vooras of sleper.',
+    });
+  }
+
+  if (t === 'Ninco') {
+    if (zones && zones.motorPodG > 0) {
+      items.push({
+        severity: 'warning',
+        category: isEn ? 'Ballast & Balance' : 'Lood & Balans',
+        title: isEn
+          ? `${formatNum(zones.motorPodG, 1, lang)} g ballast on motor pod`
+          : `${formatNum(zones.motorPodG, 1, lang)} g lood op de motorpod`,
+        detail: isEn
+          ? 'Ballast on the pod induces chatter sooner on bumpy Ninco surfaces; move it to the side wings of the main chassis.'
+          : 'Lood op de pod geeft op hobbelig Ninco-wegdek sneller gestuiter; verplaats dit naar de zijvleugels van het hoofdchassis.',
+      });
+    }
+    if (frontPct === undefined) {
+      items.push({
+        severity: 'tip',
+        category: isEn ? 'Weight Balance' : 'Gewichtsbalans',
+        title: isEn
+          ? 'Target Ninco balance: ~38% / 62%'
+          : 'Richtbalans Ninco: rond 38% / 62%',
+        detail: isEn
+          ? 'Measure front/rear weight balance in the Garage. Around 38% front / 62% rear keeps the nose planted while resisting grip-roll on Ninco.'
+          : 'Meet de gewichtsbalans voor/achter en vul deze in bij de Garage. Rond 38% voor / 62% achter geeft rustig insturen zonder omrollen op Ninco.',
+      });
+    } else if (rearPct !== undefined && rearPct <= 68) {
+      const inRange = frontPct >= 36 && frontPct <= 41;
+      items.push({
+        severity: inRange ? 'ok' : 'tip',
+        category: isEn ? 'Weight Balance' : 'Gewichtsbalans',
+        title: inRange
+          ? isEn
+            ? `Balance ${formatWeightBalance(frontPct, lang)} matches Ninco (~38/62%)`
+            : `Balans ${formatWeightBalance(frontPct, lang)} past mooi bij Ninco (~38/62%)`
+          : isEn
+            ? `Balance ${formatWeightBalance(frontPct, lang)} — target ~38% / 62% for Ninco`
+            : `Balans ${formatWeightBalance(frontPct, lang)} — richtwaarde Ninco is ~38% / 62%`,
+        detail: inRange
+          ? isEn
+            ? 'Good front load to hold the guide steady with reliable rear grip.'
+            : 'Sterke uitgangspositie: voldoende neusdruk voor de sleper en stabiele grip achter.'
+          : isEn
+            ? 'Fine-tune ballast between front guide zone and main chassis side wings to approach 38% front / 62% rear.'
+            : 'Verfijn het lood tussen de vooras/sleper-zone en de zijvleugels van het hoofdchassis richting 38% voor / 62% achter.',
+      });
+    }
+  } else if (t === 'Policar') {
+    if (zones && zones.chassisWingsG > 0 && zones.chassisWingsG >= zones.motorPodG + zones.chassisCenterG) {
+      items.push({
+        severity: 'tip',
+        category: isEn ? 'Ballast & Balance' : 'Lood & Balans',
+        title: isEn
+          ? 'Ballast mostly on outer wings for Policar'
+          : 'Lood zit vooral aan de buitenranden',
+        detail: isEn
+          ? 'On smoother Policar tracks, placing ballast centrally in front of or on the motor pod unlocks sharper, more direct rear traction.'
+          : 'Tip voor Policar: verplaats lood centraal vóór of op de motorpod voor directe achtertractie op het gladdere Policar-wegdek.',
+      });
+    }
+    if (frontPct === undefined) {
+      items.push({
+        severity: 'tip',
+        category: isEn ? 'Weight Balance' : 'Gewichtsbalans',
+        title: isEn
+          ? 'Target Policar balance: ~35% / 65%'
+          : 'Richtbalans Policar: rond 35% / 65%',
+        detail: isEn
+          ? 'Measure front/rear balance in the Garage. Around 35% front / 65% rear delivers strong corner-exit bite on Policar without exceeding 68% rear.'
+          : 'Meet de gewichtsbalans en vul deze in bij de Garage. Rond 35% voor / 65% achter levert directe achtertractie op Policar (blijf onder 68% achter).',
+      });
+    } else if (rearPct !== undefined && rearPct <= 68) {
+      const inRange = frontPct >= 33 && frontPct <= 38;
+      items.push({
+        severity: inRange ? 'ok' : 'tip',
+        category: isEn ? 'Weight Balance' : 'Gewichtsbalans',
+        title: inRange
+          ? isEn
+            ? `Balance ${formatWeightBalance(frontPct, lang)} matches Policar (~35/65%)`
+            : `Balans ${formatWeightBalance(frontPct, lang)} past mooi bij Policar (~35/65%)`
+          : isEn
+            ? `Balance ${formatWeightBalance(frontPct, lang)} — target ~35% / 65% for Policar`
+            : `Balans ${formatWeightBalance(frontPct, lang)} — richtwaarde Policar is ~35% / 65%`,
+        detail: inRange
+          ? isEn
+            ? 'Ideal rear-biased traction for Policar while staying safely below the 68% rear limit.'
+            : 'Ideale tractieverdeling voor Policar en veilig onder de grens van 68% achter.'
+          : isEn
+            ? 'Adjust central chassis or motor pod ballast toward 35% front / 65% rear (never above 68% rear).'
+            : 'Stel het lood centraal in het chassis of vóór/op de pod af richting 35% voor / 65% achter (niet boven 68% achter).',
+      });
+    }
+  } else if (t === 'Hout' && totalBallastG <= 0 && car.ballastPlacement === 'Geen lood') {
     items.push({
       severity: 'warning',
       category: isEn ? 'Ballast & Balance' : 'Lood & Balans',
@@ -474,8 +585,8 @@ export function generateCarTrackAdvice(
         ? 'No ballast fitted for wood track'
         : 'Geen lood geplaatst voor houten baan',
       detail: isEn
-        ? 'On a wood track, a small amount of ballast (3–8 g) at Front-mid or Sides (L+R) goes a long way to keeping the guide planted.'
-        : 'Op een houten baan helpt een kleine hoeveelheid lood (3–8 g) bij Voor-midden of Zijkanten (L+R) enorm om de guide in de sleuf te houden.',
+        ? 'On a wood track, a small amount of ballast (3–8 g) behind the guide or on the chassis side wings goes a long way to keeping the guide planted.'
+        : 'Op een houten baan helpt een kleine hoeveelheid lood (3–8 g) achter de sleper of op de zijvleugels enorm om de guide in de sleuf te houden.',
     });
   }
 

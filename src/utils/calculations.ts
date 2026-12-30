@@ -1,3 +1,4 @@
+import type { BallastPlacement, BallastZones } from '../types';
 import { getActiveLang, type Language } from './i18n';
 
 export interface BenchCalcInput {
@@ -320,4 +321,94 @@ export function generateId(): string {
 export function avgSpeedKmhFromLap(lengthMeters: number, lapSec: number): number {
   if (lengthMeters <= 0 || lapSec <= 0) return 0;
   return (lengthMeters / lapSec) * 3.6;
+}
+
+export const EMPTY_BALLAST_ZONES: BallastZones = {
+  frontGuideG: 0,
+  chassisWingsG: 0,
+  chassisCenterG: 0,
+  motorPodG: 0,
+};
+
+export function normalizeBallastZones(zones?: Partial<BallastZones> | null): BallastZones {
+  return {
+    frontGuideG: round(Math.max(0, Number(zones?.frontGuideG) || 0), 2),
+    chassisWingsG: round(Math.max(0, Number(zones?.chassisWingsG) || 0), 2),
+    chassisCenterG: round(Math.max(0, Number(zones?.chassisCenterG) || 0), 2),
+    motorPodG: round(Math.max(0, Number(zones?.motorPodG) || 0), 2),
+  };
+}
+
+export function sumBallastZones(zones?: Partial<BallastZones> | null): number {
+  if (!zones) return 0;
+  const z = normalizeBallastZones(zones);
+  return round(z.frontGuideG + z.chassisWingsG + z.chassisCenterG + z.motorPodG, 2);
+}
+
+export function deriveBallastPlacement(
+  zones?: Partial<BallastZones> | null,
+  fallback: BallastPlacement = 'Geen lood'
+): BallastPlacement {
+  if (!zones) return fallback;
+  const z = normalizeBallastZones(zones);
+  const total = z.frontGuideG + z.chassisWingsG + z.chassisCenterG + z.motorPodG;
+  if (total <= 0) return fallback;
+
+  const entries: { label: BallastPlacement; val: number }[] = [
+    { label: 'Vooras / Neus', val: z.frontGuideG },
+    { label: 'Zijkanten (L+R)', val: z.chassisWingsG },
+    { label: 'Midden / Chassis', val: z.chassisCenterG },
+    { label: 'Achter de as', val: z.motorPodG },
+  ];
+  const nonZero = entries.filter((e) => e.val > 0).sort((a, b) => b.val - a.val);
+  if (nonZero.length >= 2 && nonZero[0].val / total < 0.6) {
+    return 'Rondom gebalanceerd';
+  }
+  return nonZero[0]?.label ?? fallback;
+}
+
+export function computeReadyWeightGrams(
+  bodyWeightGrams?: number,
+  chassisWeightGrams?: number,
+  ballastZones?: Partial<BallastZones> | null,
+  legacyWeightGrams = 0
+): number {
+  const bodyG = Math.max(0, Number(bodyWeightGrams) || 0);
+  const chassisG = Math.max(0, Number(chassisWeightGrams) || 0);
+  const ballastG = sumBallastZones(ballastZones);
+  const sum = bodyG + chassisG + ballastG;
+  return sum > 0 ? round(sum, 1) : round(Math.max(0, Number(legacyWeightGrams) || 0), 1);
+}
+
+export function formatWeightBalance(
+  frontPct?: number | null,
+  langOverride?: Language
+): string {
+  if (frontPct === undefined || frontPct === null || !Number.isFinite(frontPct)) return '—';
+  const f = clamp(frontPct, 0, 100);
+  const r = 100 - f;
+  const hasDecimals = Math.abs(f - Math.round(f)) >= 0.05;
+  const dec = hasDecimals ? 1 : 0;
+  return `${formatNum(f, dec, langOverride)}% / ${formatNum(r, dec, langOverride)}%`;
+}
+
+export const COG_TEST_WIDTH_MM = 66.0;
+export const COG_RACE_WIDTH_MM = 63.0;
+
+export function calculateCogFromAngle(angleDeg: number, testWidthMm = COG_TEST_WIDTH_MM): number {
+  const clampedDeg = clamp(angleDeg, 10, 88);
+  const halfWidth = testWidthMm / 2;
+  const rad = (clampedDeg * Math.PI) / 180;
+  return round(halfWidth / Math.tan(rad), 2);
+}
+
+export function calculateTiltAngleFromCog(cogHeightMm: number, testWidthMm = COG_TEST_WIDTH_MM): number {
+  const h = Math.max(1, Number(cogHeightMm) || 1);
+  const halfWidth = testWidthMm / 2;
+  return round((Math.atan(halfWidth / h) * 180) / Math.PI, 1);
+}
+
+export function calculateMaxCornerG(cogHeightMm: number, raceWidthMm = COG_RACE_WIDTH_MM): number {
+  const h = Math.max(1, Number(cogHeightMm) || 1);
+  return round(raceWidthMm / (2 * h), 2);
 }

@@ -1,6 +1,7 @@
 import { type ChangeEvent, useCallback, useRef, useState } from 'react';
 import {
   BarChart3,
+  BookOpen,
   Car as CarIcon,
   Download,
   Gauge,
@@ -16,6 +17,7 @@ import { CompareSection } from './components/CompareSection';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GarageSection } from './components/GarageSection';
 import { OverviewSection } from './components/OverviewSection';
+import { SetupGuideSection } from './components/SetupGuideSection';
 import { TracksAndTestsSection } from './components/TracksAndTestsSection';
 import {
   clearAllLocalData,
@@ -59,6 +61,7 @@ const NAV_ITEMS: {
   { id: 'garage', labelNl: 'Garage', labelEn: 'Garage', icon: CarIcon },
   { id: 'tracks', labelNl: 'Banen & Tests', labelEn: 'Tracks & Tests', icon: Layers },
   { id: 'compare', labelNl: 'Vergelijken', labelEn: 'Compare', icon: BarChart3 },
+  { id: 'guide', labelNl: 'Afstel-gids', labelEn: 'Setup Guide', icon: BookOpen },
 ];
 
 function SlotLabApp() {
@@ -152,6 +155,8 @@ function SlotLabApp() {
         rearTireCompound: car.rearTireCompound,
         magnetDownforceG: car.magnetDownforceG,
         ballastPlacement: car.ballastPlacement,
+        ballastZones: car.ballastZones,
+        weightBalanceFrontPct: car.weightBalanceFrontPct,
         chassisFloat: car.chassisFloat,
         podFloat: car.podFloat,
         frontWheelsContact: car.frontWheelsContact,
@@ -584,8 +589,15 @@ function SlotLabApp() {
               onUpdateTest={handleUpdateTest}
               onDeleteTest={handleDeleteTest}
             />
+          ) : activeSection === 'compare' ? (
+            <CompareSection
+              cars={cars}
+              tracks={tracks}
+              sessions={sessions}
+              onOpenGuide={() => navigateTo('guide')}
+            />
           ) : (
-            <CompareSection cars={cars} tracks={tracks} sessions={sessions} />
+            <SetupGuideSection />
           )}
         </div>
       </main>

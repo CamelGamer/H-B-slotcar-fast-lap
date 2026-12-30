@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Edit3,
   Grid,
+  Info,
   List,
   Plus,
   Trash2,
@@ -31,6 +34,7 @@ import {
   meetingKeyOf,
   type MeetingGroup,
 } from '../utils/meetingGroups';
+import { generateCarTrackAdvice } from '../utils/setupAdvisor';
 
 interface TracksAndTestsSectionProps {
   cars: Car[];
@@ -95,7 +99,7 @@ export function TracksAndTestsSection({
   onUpdateTest,
   onDeleteTest,
 }: TracksAndTestsSectionProps) {
-  const { isEn, tEnum } = useLanguage();
+  const { lang, isEn, tEnum } = useLanguage();
   const [trackModalOpen, setTrackModalOpen] = useState(false);
   const [editingTrackId, setEditingTrackId] = useState<string | undefined>(undefined);
   const [trackForm, setTrackForm] = useState<TrackInput>(emptyTrack());
@@ -1499,6 +1503,54 @@ export function TracksAndTestsSection({
                     ))}
                   </select>
                 </div>
+              </div>
+
+              {/* Smart Ballast & Balance Check for selected car + track */}
+              {(() => {
+                const activeCar = cars.find((c) => c.id === selectedCarId);
+                const activeTrack = tracks.find((t) => t.id === selectedTrackId);
+                if (!activeCar || !activeTrack) return null;
+                const checks = generateCarTrackAdvice(activeCar, activeTrack, sessions, lang).filter(
+                  (item) =>
+                    item.category === 'Weight Balance' ||
+                    item.category === 'Gewichtsbalans' ||
+                    item.category === 'Ballast & Balance' ||
+                    item.category === 'Lood & Balans'
+                );
+                if (checks.length === 0) return null;
+                return (
+                  <div className="space-y-2">
+                    {checks.map((chk, idx) => (
+                      <div
+                        key={`${chk.category}-${idx}`}
+                        className={`rounded-lg border px-3.5 py-2.5 flex items-start gap-2.5 text-xs ${
+                          chk.severity === 'warning'
+                            ? 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]'
+                            : chk.severity === 'ok'
+                              ? 'bg-[#F0FDF4] border-[#BBF7D0] text-[#166534]'
+                              : 'bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]'
+                        }`}
+                      >
+                        {chk.severity === 'warning' ? (
+                          <AlertTriangle className="w-4 h-4 text-[#C81E24] shrink-0 mt-0.5" />
+                        ) : chk.severity === 'ok' ? (
+                          <CheckCircle2 className="w-4 h-4 text-[#15803D] shrink-0 mt-0.5" />
+                        ) : (
+                          <Info className="w-4 h-4 text-[#B45309] shrink-0 mt-0.5" />
+                        )}
+                        <div>
+                          <span className="font-semibold">{chk.title}</span>
+                          <span className="block text-[11px] opacity-90 mt-0.5 leading-snug">
+                            {chk.detail}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label
                     htmlFor="test-label"

@@ -82,6 +82,13 @@ export const COMMON_BRANDS = [
 
 export const COMMON_RPM_PRESETS = [17500, 19500, 20000, 21000, 21500, 23000, 25000, 27500, 30000] as const;
 
+export interface BallastZones {
+  frontGuideG: number;
+  chassisWingsG: number;
+  chassisCenterG: number;
+  motorPodG: number;
+}
+
 export interface Car {
   id: string;
   ownerId: string;
@@ -99,6 +106,8 @@ export interface Car {
   bodyWeightGrams?: number;
   chassisWeightGrams?: number;
   ballastPlacement: BallastPlacement;
+  ballastZones?: BallastZones;
+  weightBalanceFrontPct?: number;
   chassisFloat: ChassisFloat;
   podFloat: PodFloat;
   frontWheelsContact: FrontWheelsContact;
@@ -146,6 +155,8 @@ export interface SetupSnapshot {
   rearTireWidthMm: number;
   magnetDownforceG: number;
   ballastPlacement: BallastPlacement;
+  ballastZones?: BallastZones;
+  weightBalanceFrontPct?: number;
   chassisFloat: ChassisFloat;
   podFloat: PodFloat;
   frontWheelsContact: FrontWheelsContact;
@@ -194,4 +205,4 @@ export interface UserPrefs {
   updatedAt?: unknown;
 }
 
-export type AppSection = 'overview' | 'bench' | 'garage' | 'tracks' | 'compare';
+export type AppSection = 'overview' | 'bench' | 'garage' | 'tracks' | 'compare' | 'guide';
