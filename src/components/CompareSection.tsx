@@ -35,6 +35,8 @@ export function CompareSection({ cars, tracks, sessions, onOpenGuide }: CompareS
   const { lang, isEn, tEnum } = useLanguage();
   const [selectedTrackId, setSelectedTrackId] = useState<string>(tracks[0]?.id ?? '');
   const [classFilter, setClassFilter] = useState<'Alle' | RaceClass>('Alle');
+  const [laneFilter, setLaneFilter] = useState<'all' | number>('all');
+  const [bestPerCarOnly, setBestPerCarOnly] = useState<boolean>(true);
   const [carAId, setCarAId] = useState<string>(cars[0]?.id ?? '');
   const [carBId, setCarBId] = useState<string>(cars[1]?.id ?? cars[0]?.id ?? '');
   const [adviceCarId, setAdviceCarId] = useState<string>(cars[0]?.id ?? '');
@@ -42,6 +44,10 @@ export function CompareSection({ cars, tracks, sessions, onOpenGuide }: CompareS
   useEffect(() => {
     if (!selectedTrackId && tracks[0]?.id) setSelectedTrackId(tracks[0].id);
   }, [tracks, selectedTrackId]);
+
+  useEffect(() => {
+    setLaneFilter('all');
+  }, [selectedTrackId]);
 
   useEffect(() => {
     if (!carAId && cars[0]?.id) setCarAId(cars[0].id);
@@ -77,11 +83,100 @@ export function CompareSection({ cars, tracks, sessions, onOpenGuide }: CompareS
     [cars, classFilter]
   );
 
-  // Leaderboard: best session per car on activeTrack
-  const leaderboard = useMemo(() => {
-    const sorted = [...trackSessions].sort((a, b) => a.bestLapSec - b.bestLapSec);
-    return sorted;
-  }, [trackSessions]);
+  // Keep best-session-per-track list for head-to-head comparison
+  const leaderboard = useMemo(
+    () => [...trackSessions].sort((a, b) => a.bestLapSec - b.bestLapSec),
+    [trackSessions]
+  );
+
+  // Per-lane fastest car & lap time across all trackSessions (within active classFilter)
+  const laneLeaders = useMemo(() => {
+    if (!activeTrack) return [];
+    const results: {
+      lane: number;
+      bestLapSec: number;
+      carName: string;
+      carBrand: string;
+      raceClass: RaceClass;
+      runCount: number;
+    }[] = [];
+
+    for (let laneNum = 1; laneNum <= activeTrack.laneCount; laneNum++) {
+      let bestLap = Infinity;
+      let bestCarName = '';
+      let bestCarBrand = '';
+      let bestRaceClass: RaceClass = 'GT3 / GT';
+      let runCount = 0;
+
+      for (const s of trackSessions) {
+        for (const l of s.lanes) {
+          if (l.lane !== laneNum || l.bestLapSec <= 0) continue;
+          runCount += 1;
+          if (l.bestLapSec < bestLap) {
+            bestLap = l.bestLapSec;
+            bestCarName = s.carName;
+            bestCarBrand = s.carBrand;
+            const liveCar = cars.find((c) => c.id === s.carId);
+            bestRaceClass = resolveRaceClass(liveCar?.raceClass ?? s.setupSnapshot.raceClass);
+          }
+        }
+      }
+
+      results.push({
+        lane: laneNum,
+        bestLapSec: Number.isFinite(bestLap) ? bestLap : 0,
+        carName: bestCarName,
+        carBrand: bestCarBrand,
+        raceClass: bestRaceClass,
+        runCount,
+      });
+    }
+
+    return results;
+  }, [activeTrack, trackSessions, cars]);
+
+  // Lane-level qualifying leaderboard entries
+  const leaderboardEntries = useMemo(() => {
+    const flat: {
+      key: string;
+      session: TestSession;
+      lane: number;
+      bestLapSec: number;
+      deslots: number;
+      raceClass: RaceClass;
+    }[] = [];
+
+    for (const s of trackSessions) {
+      const liveCar = cars.find((c) => c.id === s.carId);
+      const rc = resolveRaceClass(liveCar?.raceClass ?? s.setupSnapshot.raceClass);
+      for (const l of s.lanes) {
+        if (l.bestLapSec <= 0) continue;
+        if (laneFilter !== 'all' && l.lane !== laneFilter) continue;
+        flat.push({
+          key: `${s.id}-lane-${l.lane}`,
+          session: s,
+          lane: l.lane,
+          bestLapSec: l.bestLapSec,
+          deslots: l.deslots,
+          raceClass: rc,
+        });
+      }
+    }
+
+    flat.sort((a, b) => a.bestLapSec - b.bestLapSec);
+
+    if (!bestPerCarOnly) return flat;
+
+    const seenCars = new Set<string>();
+    const deduped: typeof flat = [];
+    for (const entry of flat) {
+      const carKey = entry.session.carId || entry.session.carName;
+      if (seenCars.has(carKey)) continue;
+      seenCars.add(carKey);
+      deduped.push(entry);
+    }
+    return deduped;
+  }, [trackSessions, cars, laneFilter, bestPerCarOnly]);
 
   // Lane Balance Stats across all sessions on activeTrack
   const laneBalance = useMemo(() => {
@@ -227,24 +322,188 @@ export function CompareSection({ cars, tracks, sessions, onOpenGuide }: CompareS
         </div>
       </div>
 
+      {/* Fastest per Track Overview Cards */}
+      {activeTrack && laneLeaders.length > 0 && (
+        <section className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-[#111827]">
+                {isEn
+                  ? `Fastest per Track — ${activeTrack.name}`
+                  : `Snelste per Spoor — ${activeTrack.name}`}
+              </h2>
+              <p className="text-xs text-[#6B7280]">
+                {isEn
+                  ? 'Click a Track card to filter the qualifying leaderboard below.'
+                  : 'Klik op een spoor-kaartje om de ranglijst direct op dat spoor te filteren.'}
+              </p>
+            </div>
+            {laneFilter !== 'all' && (
+              <button
+                type="button"
+                onClick={() => setLaneFilter('all')}
+                className="text-xs font-medium text-[#C81E24] hover:text-[#A6161C] cursor-pointer whitespace-nowrap"
+              >
+                {isEn ? 'Show all tracks' : 'Toon alle sporen'}
+              </button>
+            )}
+          </div>
+
+          <div
+            className={`grid gap-3 ${
+              laneLeaders.length === 2
+                ? 'grid-cols-1 sm:grid-cols-2'
+                : laneLeaders.length === 6
+                  ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6'
+                  : 'grid-cols-2 sm:grid-cols-4'
+            }`}
+          >
+            {laneLeaders.map((item) => {
+              const selected = laneFilter === item.lane;
+              return (
+                <button
+                  key={item.lane}
+                  type="button"
+                  onClick={() => setLaneFilter(selected ? 'all' : item.lane)}
+                  aria-pressed={selected}
+                  className={`text-left rounded-xl border p-4 transition-colors cursor-pointer ${
+                    selected
+                      ? 'bg-[#FEF2F2] border-[#C81E24] ring-1 ring-[#C81E24]/30'
+                      : 'bg-white border-[#E4E7EC] hover:border-[#D0D5DD] hover:bg-[#F9FAFB]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`text-xs font-bold font-mono ${
+                        selected ? 'text-[#C81E24]' : 'text-[#111827]'
+                      }`}
+                    >
+                      Track {item.lane}
+                    </span>
+                    {item.runCount > 0 && (
+                      <span className="text-[10px] font-mono tabular-nums text-[#6B7280]">
+                        {item.runCount} run{item.runCount === 1 ? '' : 's'}
+                      </span>
+                    )}
+                  </div>
+                  {item.bestLapSec > 0 ? (
+                    <>
+                      <div className="text-lg font-bold font-mono tabular-nums text-[#15803D] mt-1.5 leading-tight">
+                        {formatLapTime(item.bestLapSec)}
+                      </div>
+                      <div className="text-xs font-medium text-[#374151] mt-1 truncate">
+                        {item.carName}
+                      </div>
+                    </>
+                  ) : (
+                    <div className="text-xs text-[#9CA3AF] mt-2 font-medium">
+                      {isEn ? 'No time yet' : 'Nog geen tijd'}
+                    </div>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {/* Track Leaderboard + Lane Balance Chart */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <section className="lg:col-span-7 bg-white border border-[#E4E7EC] rounded-xl overflow-hidden">
-          <div className="px-6 py-4 border-b border-[#E4E7EC]">
-            <h2 className="text-sm font-semibold text-[#111827]">
-              {isEn ? `Leaderboard at ${activeTrack?.name}` : `Ranglijst op ${activeTrack?.name}`}
-            </h2>
-            <p className="text-xs text-[#6B7280] mt-0.5">
-              {isEn
-                ? `Sorted by fastest lap time (${leaderboard.length} tests).`
-                : `Gesorteerd op snelste rondetijd (${leaderboard.length} tests).`}
-            </p>
+          <div className="px-6 py-4 border-b border-[#E4E7EC] space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold text-[#111827]">
+                  {isEn
+                    ? `Leaderboard at ${activeTrack?.name}`
+                    : `Ranglijst op ${activeTrack?.name}`}
+                  {laneFilter !== 'all' && (
+                    <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded-md bg-[#FEF2F2] text-[#C81E24] border border-[#FECACA] text-[11px] font-mono font-semibold">
+                      Track {laneFilter}
+                    </span>
+                  )}
+                </h2>
+                <p className="text-xs text-[#6B7280] mt-0.5">
+                  {isEn
+                    ? `${leaderboardEntries.length} ${bestPerCarOnly ? 'qualified car(s)' : 'lap run(s)'}${classFilter !== 'Alle' ? ` · ${tEnum(classFilter)}` : ''}.`
+                    : `${leaderboardEntries.length} ${bestPerCarOnly ? "gekwalificeerde auto('s)" : 'testrun(s)'}${classFilter !== 'Alle' ? ` · ${tEnum(classFilter)}` : ''}.`}
+                </p>
+              </div>
+
+              {/* Best per car vs All test runs toggle */}
+              <div
+                className="inline-flex p-0.5 bg-[#F3F4F6] rounded-lg self-start shrink-0"
+                role="group"
+                aria-label={isEn ? 'Qualifying display mode' : 'Weergave ranglijst'}
+              >
+                <button
+                  type="button"
+                  onClick={() => setBestPerCarOnly(true)}
+                  aria-pressed={bestPerCarOnly}
+                  className={`px-2.5 py-1.5 rounded-md text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    bestPerCarOnly
+                      ? 'bg-white text-[#111827] shadow-sm'
+                      : 'text-[#4B5563] hover:text-[#111827]'
+                  }`}
+                >
+                  {isEn ? 'Best time per car' : 'Alleen beste tijd per auto'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBestPerCarOnly(false)}
+                  aria-pressed={!bestPerCarOnly}
+                  className={`px-2.5 py-1.5 rounded-md text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    !bestPerCarOnly
+                      ? 'bg-white text-[#111827] shadow-sm'
+                      : 'text-[#4B5563] hover:text-[#111827]'
+                  }`}
+                >
+                  {isEn ? 'All test runs' : 'Alle testruns tonen'}
+                </button>
+              </div>
+            </div>
+
+            {/* Track (Lane) filter pills */}
+            {activeTrack && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setLaneFilter('all')}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap ${
+                    laneFilter === 'all'
+                      ? 'bg-[#111827] text-white border-[#111827]'
+                      : 'bg-white text-[#4B5563] border-[#D0D5DD] hover:bg-[#F9FAFB]'
+                  }`}
+                >
+                  {isEn ? 'All tracks' : 'Alle sporen'}
+                </button>
+                {Array.from({ length: activeTrack.laneCount }, (_, i) => i + 1).map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => setLaneFilter(n)}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                      laneFilter === n
+                        ? 'bg-[#C81E24] text-white border-[#C81E24]'
+                        : 'bg-white text-[#4B5563] border-[#D0D5DD] hover:bg-[#F9FAFB]'
+                    }`}
+                  >
+                    Track {n}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
-          {leaderboard.length === 0 ? (
+
+          {leaderboardEntries.length === 0 ? (
             <div className="p-8 text-center text-sm text-[#4B5563]">
-              {isEn
-                ? `No test sessions at ${activeTrack?.name} yet.`
-                : `Nog geen testsessies op ${activeTrack?.name}.`}
+              {laneFilter !== 'all'
+                ? isEn
+                  ? `No lap times logged on Track ${laneFilter}${classFilter !== 'Alle' ? ` for ${tEnum(classFilter)}` : ''} yet.`
+                  : `Nog geen rondetijden op Track ${laneFilter}${classFilter !== 'Alle' ? ` in ${tEnum(classFilter)}` : ''}.`
+                : isEn
+                  ? `No test sessions at ${activeTrack?.name} yet.`
+                  : `Nog geen testsessies op ${activeTrack?.name}.`}
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -254,6 +513,9 @@ export function CompareSection({ cars, tracks, sessions, onOpenGuide }: CompareS
                     <th className="py-2.5 px-4 text-left font-medium">#</th>
                     <th className="py-2.5 px-3 text-left font-medium">
                       {isEn ? 'Car' : 'Auto'}
+                    </th>
+                    <th className="py-2.5 px-3 text-left font-medium">
+                      {isEn ? 'Track' : 'Spoor'}
                     </th>
                     <th className="py-2.5 px-3 text-left font-medium">Setup</th>
                     <th className="py-2.5 px-3 text-right font-medium">Index</th>
@@ -269,11 +531,12 @@ export function CompareSection({ cars, tracks, sessions, onOpenGuide }: CompareS
                   </tr>
                 </thead>
                 <tbody>
-                  {leaderboard.map((s, idx) => {
-                    const gap = s.bestLapSec - leaderboard[0].bestLapSec;
+                  {leaderboardEntries.map((entry, idx) => {
+                    const s = entry.session;
+                    const gap = entry.bestLapSec - leaderboardEntries[0].bestLapSec;
                     return (
                       <tr
-                        key={s.id}
+                        key={entry.key}
                         className="border-b border-[#E4E7EC] last:border-b-0 hover:bg-[#F9FAFB]"
                       >
                         <td className="py-3 px-4 font-mono tabular-nums font-semibold text-[#4B5563]">
@@ -282,9 +545,14 @@ export function CompareSection({ cars, tracks, sessions, onOpenGuide }: CompareS
                         <td className="py-3 px-3">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="font-semibold text-[#111827]">{s.carName}</span>
-                            <RaceClassBadge raceClass={getSessionClass(s)} />
+                            <RaceClassBadge raceClass={entry.raceClass} />
                           </div>
                           <div className="text-[11px] text-[#6B7280]">{s.carBrand}</div>
+                        </td>
+                        <td className="py-3 px-3 whitespace-nowrap">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#F3F4F6] border border-[#D1D5DB] text-[#111827] font-mono text-[10px] font-semibold">
+                            Track {entry.lane}
+                          </span>
                         </td>
                         <td className="py-3 px-3 text-[#4B5563]">
                           <div>
@@ -306,13 +574,13 @@ export function CompareSection({ cars, tracks, sessions, onOpenGuide }: CompareS
                             idx === 0 ? 'text-[#15803D]' : 'text-[#111827]'
                           }`}
                         >
-                          {formatLapTime(s.bestLapSec)}
+                          {formatLapTime(entry.bestLapSec)}
                         </td>
                         <td className="py-3 px-3 text-right font-mono tabular-nums text-[#6B7280]">
                           {idx === 0 ? (isEn ? 'Leader' : 'Leider') : formatDelta(gap)}
                         </td>
                         <td className="py-3 px-4 text-right font-mono tabular-nums text-[#4B5563]">
-                          {s.totalDeslots}
+                          {entry.deslots}
                         </td>
                       </tr>
                     );
