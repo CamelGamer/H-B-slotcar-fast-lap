@@ -1,8 +1,17 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ArrowRight, Database, Gauge, Layers, Plus, Trophy } from 'lucide-react';
-import type { AppSection, Car, TestSession, Track } from '../types';
+import {
+  RACE_CLASSES,
+  resolveRaceClass,
+  type AppSection,
+  type Car,
+  type RaceClass,
+  type TestSession,
+  type Track,
+} from '../types';
 import { avgSpeedKmhFromLap, formatLapTime, formatNum } from '../utils/calculations';
 import { useLanguage } from '../utils/i18n';
+import { RaceClassBadge } from './RaceClassBadge';
 
 interface OverviewSectionProps {
   cars: Car[];
@@ -32,16 +41,41 @@ export function OverviewSection({
   const { isEn, tEnum } = useLanguage();
   const [seeding, setSeeding] = useState(false);
   const [imgFailed, setImgFailed] = useState(false);
+  const [classFilter, setClassFilter] = useState<'Alle' | RaceClass>('Alle');
 
-  const measuredCars = cars.filter((c) => c.benchRollerRpm > 0 && c.benchIndexPct > 0);
+  const getSessionClass = (s: TestSession): RaceClass => {
+    const liveCar = cars.find((c) => c.id === s.carId);
+    return resolveRaceClass(liveCar?.raceClass ?? s.setupSnapshot.raceClass);
+  };
+
+  const filteredCars = useMemo(
+    () =>
+      classFilter === 'Alle'
+        ? cars
+        : cars.filter((c) => resolveRaceClass(c.raceClass) === classFilter),
+    [cars, classFilter]
+  );
+
+  const filteredSessions = useMemo(
+    () =>
+      classFilter === 'Alle'
+        ? sessions
+        : sessions.filter((s) => {
+            const liveCar = cars.find((c) => c.id === s.carId);
+            return resolveRaceClass(liveCar?.raceClass ?? s.setupSnapshot.raceClass) === classFilter;
+          }),
+    [sessions, cars, classFilter]
+  );
+
+  const measuredCars = filteredCars.filter((c) => c.benchRollerRpm > 0 && c.benchIndexPct > 0);
   const avgIndex =
     measuredCars.length > 0
       ? measuredCars.reduce((s, c) => s + c.benchIndexPct, 0) / measuredCars.length
       : 0;
 
   const fastestSession =
-    sessions.length > 0
-      ? [...sessions].sort((a, b) => a.bestLapSec - b.bestLapSec)[0]
+    filteredSessions.length > 0
+      ? [...filteredSessions].sort((a, b) => a.bestLapSec - b.bestLapSec)[0]
       : null;
 
   const handleSeed = async () => {
@@ -70,7 +104,22 @@ export function OverviewSection({
               : 'Overzicht van je slotcars, H&B Bench index, circuits en laatste rondetijden.'}
           </p>
         </div>
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          {!isEmpty && (
+            <select
+              aria-label={isEn ? 'Filter overview by race class' : 'Filter overzicht op raceklasse'}
+              value={classFilter}
+              onChange={(e) => setClassFilter(e.target.value as 'Alle' | RaceClass)}
+              className="h-10 rounded-lg border border-[#D0D5DD] bg-white px-3 text-xs font-medium text-[#111827]"
+            >
+              <option value="Alle">{isEn ? 'All classes' : 'Alle klassen'}</option>
+              {RACE_CLASSES.map((rc) => (
+                <option key={rc} value={rc}>
+                  {tEnum(rc)}
+                </option>
+              ))}
+            </select>
+          )}
           <button
             type="button"
             onClick={onOpenNewTest}
@@ -159,7 +208,9 @@ export function OverviewSection({
           <p className="text-xs text-[#6B7280] mb-1">
             {isEn ? 'Cars in garage' : 'Auto’s in garage'}
           </p>
-          <p className="text-2xl font-bold font-mono tabular-nums text-[#111827]">{cars.length}</p>
+          <p className="text-2xl font-bold font-mono tabular-nums text-[#111827]">
+            {filteredCars.length}
+          </p>
           <p className="text-xs text-[#6B7280] mt-1">
             {isEn
               ? `${measuredCars.length} with H&B reading`
@@ -225,22 +276,28 @@ export function OverviewSection({
                 {isEn ? 'View all' : 'Alles bekijken'} <ArrowRight className="w-3.5 h-3.5" />
               </button>
             </div>
-            {sessions.length === 0 ? (
+            {filteredSessions.length === 0 ? (
               <div className="p-8 text-center">
                 <p className="text-sm text-[#4B5563] mb-4">
-                  {isEn
-                    ? 'No lap times recorded yet. Log your first test to compare lanes and cars.'
-                    : 'Nog geen rondetijden vastgelegd. Start een eerste test om sporen en auto’s te vergelijken.'}
+                  {classFilter !== 'Alle'
+                    ? isEn
+                      ? `No test sessions recorded in class ${tEnum(classFilter)} yet.`
+                      : `Nog geen testsessies in de klasse ${tEnum(classFilter)}.`
+                    : isEn
+                      ? 'No lap times recorded yet. Log your first test to compare lanes and cars.'
+                      : 'Nog geen rondetijden vastgelegd. Start een eerste test om sporen en auto’s te vergelijken.'}
                 </p>
-                <button
-                  type="button"
-                  onClick={onOpenNewTest}
-                  disabled={cars.length === 0 || tracks.length === 0}
-                  className="inline-flex items-center gap-2 h-9 px-4 rounded-lg bg-[#C81E24] hover:bg-[#A6161C] text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-45"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  {isEn ? 'Log first test' : 'Eerste test loggen'}
-                </button>
+                {classFilter === 'Alle' && (
+                  <button
+                    type="button"
+                    onClick={onOpenNewTest}
+                    disabled={cars.length === 0 || tracks.length === 0}
+                    className="inline-flex items-center gap-2 h-9 px-4 rounded-lg bg-[#C81E24] hover:bg-[#A6161C] text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-45"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    {isEn ? 'Log first test' : 'Eerste test loggen'}
+                  </button>
+                )}
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -268,7 +325,7 @@ export function OverviewSection({
                     </tr>
                   </thead>
                   <tbody>
-                    {sessions.slice(0, 6).map((s) => {
+                    {filteredSessions.slice(0, 6).map((s) => {
                       const track = tracks.find((t) => t.id === s.trackId);
                       const avgSpeed = track
                         ? avgSpeedKmhFromLap(track.lengthMeters, s.bestLapSec)
@@ -279,7 +336,10 @@ export function OverviewSection({
                           className="border-b border-[#E4E7EC] last:border-b-0 hover:bg-[#F9FAFB] transition-colors"
                         >
                           <td className="py-3 px-6">
-                            <div className="font-medium text-[#111827]">{s.carName}</div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-medium text-[#111827]">{s.carName}</span>
+                              <RaceClassBadge raceClass={getSessionClass(s)} />
+                            </div>
                             <div className="text-xs text-[#6B7280]">
                               {s.carBrand} · {s.setupSnapshot.podType}
                             </div>

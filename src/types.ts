@@ -1,6 +1,25 @@
 export const POD_TYPES = ['Inline', 'Sidewinder', 'Anglewinder'] as const;
 export type PodType = (typeof POD_TYPES)[number];
 
+export const RACE_CLASSES = [
+  'GT3 / GT',
+  'LMP / Prototype',
+  'DTM / Touring',
+  'Groep C / Classic',
+  'Formule / Open Wheel',
+  'Rally',
+  'Overig',
+] as const;
+export type RaceClass = (typeof RACE_CLASSES)[number];
+export const DEFAULT_RACE_CLASS: RaceClass = 'GT3 / GT';
+
+export function resolveRaceClass(value?: string | null): RaceClass {
+  if (typeof value === 'string' && (RACE_CLASSES as readonly string[]).includes(value)) {
+    return value as RaceClass;
+  }
+  return DEFAULT_RACE_CLASS;
+}
+
 export const TRACK_TYPES = [
   'Ninco',
   'Carrera',
@@ -94,6 +113,7 @@ export interface Car {
   ownerId: string;
   name: string;
   brand: string;
+  raceClass?: RaceClass;
   motorRpm: number;
   podType: PodType;
   pinionTeeth: number;
@@ -148,6 +168,7 @@ export interface LaneResult {
 }
 
 export interface SetupSnapshot {
+  raceClass?: RaceClass;
   podType: PodType;
   pinionTeeth: number;
   gearTeeth: number;

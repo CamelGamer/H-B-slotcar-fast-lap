@@ -40,6 +40,10 @@ const ENUM_EN_MAP: Record<string, string> = {
   'Hoog / Rubberlaag': 'High / Rubbered-in',
   'Zeer hoog': 'Very high',
 
+  // Race classes
+  'Groep C / Classic': 'Group C / Classic',
+  'Formule / Open Wheel': 'Formula / Open Wheel',
+
   // Ballast placements
   'Geen lood': 'No ballast',
   'Vooras / Neus': 'Front axle / Nose',

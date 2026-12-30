@@ -1,6 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Info } from 'lucide-react';
-import type { Car, TestSession, Track } from '../types';
+import {
+  RACE_CLASSES,
+  resolveRaceClass,
+  type Car,
+  type RaceClass,
+  type TestSession,
+  type Track,
+} from '../types';
 import {
   calculateBenchMetrics,
   formatDelta,
@@ -15,6 +22,7 @@ import {
   getTrackGuide,
   groupSessionsBy,
 } from '../utils/setupAdvisor';
+import { RaceClassBadge } from './RaceClassBadge';
 
 interface CompareSectionProps {
   cars: Car[];
@@ -26,6 +34,7 @@ interface CompareSectionProps {
 export function CompareSection({ cars, tracks, sessions, onOpenGuide }: CompareSectionProps) {
   const { lang, isEn, tEnum } = useLanguage();
   const [selectedTrackId, setSelectedTrackId] = useState<string>(tracks[0]?.id ?? '');
+  const [classFilter, setClassFilter] = useState<'Alle' | RaceClass>('Alle');
   const [carAId, setCarAId] = useState<string>(cars[0]?.id ?? '');
   const [carBId, setCarBId] = useState<string>(cars[1]?.id ?? cars[0]?.id ?? '');
   const [adviceCarId, setAdviceCarId] = useState<string>(cars[0]?.id ?? '');
@@ -40,10 +49,32 @@ export function CompareSection({ cars, tracks, sessions, onOpenGuide }: CompareS
     if (!adviceCarId && cars[0]?.id) setAdviceCarId(cars[0].id);
   }, [cars, carAId, carBId, adviceCarId]);
 
+  const getSessionClass = (s: TestSession): RaceClass => {
+    const liveCar = cars.find((c) => c.id === s.carId);
+    return resolveRaceClass(liveCar?.raceClass ?? s.setupSnapshot.raceClass);
+  };
+
   const activeTrack = tracks.find((t) => t.id === selectedTrackId) ?? tracks[0] ?? null;
-  const trackSessions = useMemo(
-    () => (activeTrack ? sessions.filter((s) => s.trackId === activeTrack.id) : []),
-    [sessions, activeTrack]
+  const trackSessions = useMemo(() => {
+    if (!activeTrack) return [];
+    return sessions.filter((s) => {
+      if (s.trackId !== activeTrack.id) return false;
+      if (classFilter !== 'Alle') {
+        const liveCar = cars.find((c) => c.id === s.carId);
+        if (resolveRaceClass(liveCar?.raceClass ?? s.setupSnapshot.raceClass) !== classFilter) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [sessions, cars, activeTrack, classFilter]);
+
+  const classCars = useMemo(
+    () =>
+      classFilter === 'Alle'
+        ? cars
+        : cars.filter((c) => resolveRaceClass(c.raceClass) === classFilter),
+    [cars, classFilter]
   );
 
   // Leaderboard: best session per car on activeTrack
@@ -161,10 +192,23 @@ export function CompareSection({ cars, tracks, sessions, onOpenGuide }: CompareS
               : 'Ontdek spoorverschillen, vergelijk setups onderling en krijg gericht advies per baantype.'}
           </p>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <select
+            aria-label={isEn ? 'Filter comparison by race class' : 'Filter vergelijking op raceklasse'}
+            value={classFilter}
+            onChange={(e) => setClassFilter(e.target.value as 'Alle' | RaceClass)}
+            className="h-10 rounded-lg border border-[#D0D5DD] bg-white px-3 text-xs font-medium text-[#111827]"
+          >
+            <option value="Alle">{isEn ? 'All classes' : 'Alle klassen'}</option>
+            {RACE_CLASSES.map((rc) => (
+              <option key={rc} value={rc}>
+                {tEnum(rc)}
+              </option>
+            ))}
+          </select>
           <label
             htmlFor="compare-track"
-            className="text-xs font-medium text-[#4B5563] whitespace-nowrap"
+            className="text-xs font-medium text-[#4B5563] whitespace-nowrap ml-1"
           >
             {isEn ? 'Analyze track:' : 'Analyseer baan:'}
           </label>
@@ -236,7 +280,10 @@ export function CompareSection({ cars, tracks, sessions, onOpenGuide }: CompareS
                           {idx + 1}
                         </td>
                         <td className="py-3 px-3">
-                          <div className="font-semibold text-[#111827]">{s.carName}</div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-semibold text-[#111827]">{s.carName}</span>
+                            <RaceClassBadge raceClass={getSessionClass(s)} />
+                          </div>
                           <div className="text-[11px] text-[#6B7280]">{s.carBrand}</div>
                         </td>
                         <td className="py-3 px-3 text-[#4B5563]">
@@ -368,9 +415,9 @@ export function CompareSection({ cars, tracks, sessions, onOpenGuide }: CompareS
                 onChange={(e) => setCarAId(e.target.value)}
                 className="h-9 rounded-lg border border-[#D0D5DD] bg-white px-3 text-xs text-[#111827]"
               >
-                {cars.map((c) => (
+                {(classCars.length >= 1 ? classCars : cars).map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.brand} {c.name}
+                    {c.brand} {c.name} ({tEnum(resolveRaceClass(c.raceClass))})
                   </option>
                 ))}
               </select>
@@ -381,9 +428,9 @@ export function CompareSection({ cars, tracks, sessions, onOpenGuide }: CompareS
                 onChange={(e) => setCarBId(e.target.value)}
                 className="h-9 rounded-lg border border-[#D0D5DD] bg-white px-3 text-xs text-[#111827]"
               >
-                {cars.map((c) => (
+                {(classCars.length >= 1 ? classCars : cars).map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.brand} {c.name}
+                    {c.brand} {c.name} ({tEnum(resolveRaceClass(c.raceClass))})
                   </option>
                 ))}
               </select>
@@ -430,6 +477,11 @@ export function CompareSection({ cars, tracks, sessions, onOpenGuide }: CompareS
                     <tbody>
                       {[
                         [isEn ? 'Manufacturer' : 'Fabrikant', carA.brand, carB.brand],
+                        [
+                          isEn ? 'Race class' : 'Raceklasse',
+                          tEnum(resolveRaceClass(carA.raceClass)),
+                          tEnum(resolveRaceClass(carB.raceClass)),
+                        ],
                         [isEn ? 'Motor pod' : 'Motorpod', carA.podType, carB.podType],
                         [
                           isEn ? 'Gearing (ratio)' : 'Tandwielen (ratio)',

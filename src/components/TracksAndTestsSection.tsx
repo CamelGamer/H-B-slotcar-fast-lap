@@ -15,11 +15,14 @@ import {
 import {
   GRIP_LEVELS,
   LANE_COUNTS,
+  RACE_CLASSES,
   TRACK_TYPES,
+  resolveRaceClass,
   type Car,
   type GripLevel,
   type LaneCount,
   type LaneResult,
+  type RaceClass,
   type TestSession,
   type TestSessionInput,
   type Track,
@@ -35,6 +38,7 @@ import {
   type MeetingGroup,
 } from '../utils/meetingGroups';
 import { generateCarTrackAdvice } from '../utils/setupAdvisor';
+import { RaceClassBadge } from './RaceClassBadge';
 
 interface TracksAndTestsSectionProps {
   cars: Car[];
@@ -122,6 +126,7 @@ export function TracksAndTestsSection({
 
   const [trackFilterId, setTrackFilterId] = useState<string>('alle');
   const [carFilterId, setCarFilterId] = useState<string>('alle');
+  const [classFilter, setClassFilter] = useState<'alle' | RaceClass>('alle');
   const [confirmDeleteSessionId, setConfirmDeleteSessionId] = useState<string | null>(null);
 
   const [openMatrices, setOpenMatrices] = useState<Record<string, boolean>>({});
@@ -145,13 +150,24 @@ export function TracksAndTestsSection({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [externalAction]);
 
+  const getCarRaceClass = (carId: string, fallbackClass?: string): RaceClass => {
+    const liveCar = cars.find((c) => c.id === carId);
+    return resolveRaceClass(liveCar?.raceClass ?? fallbackClass);
+  };
+
   const filteredSessions = useMemo(() => {
     return sessions.filter((s) => {
       if (trackFilterId !== 'alle' && s.trackId !== trackFilterId) return false;
       if (carFilterId !== 'alle' && s.carId !== carFilterId) return false;
+      if (classFilter !== 'alle') {
+        const liveCar = cars.find((c) => c.id === s.carId);
+        if (resolveRaceClass(liveCar?.raceClass ?? s.setupSnapshot.raceClass) !== classFilter) {
+          return false;
+        }
+      }
       return true;
     });
-  }, [sessions, trackFilterId, carFilterId]);
+  }, [sessions, cars, trackFilterId, carFilterId, classFilter]);
 
   const meetings = useMemo(
     () => groupSessionsIntoMeetings(filteredSessions),
@@ -591,6 +607,19 @@ export function TracksAndTestsSection({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label={isEn ? 'Filter meetings by race class' : 'Filter meetings op raceklasse'}
+              value={classFilter}
+              onChange={(e) => setClassFilter(e.target.value as 'alle' | RaceClass)}
+              className="h-9 rounded-lg border border-[#D0D5DD] bg-white px-3 text-xs text-[#111827]"
+            >
+              <option value="alle">{isEn ? 'All classes' : 'Alle klassen'}</option>
+              {RACE_CLASSES.map((rc) => (
+                <option key={rc} value={rc}>
+                  {tEnum(rc)}
+                </option>
+              ))}
+            </select>
             {cars.length > 0 && (
               <select
                 aria-label={isEn ? 'Filter meetings by car' : 'Filter meetings op auto'}
@@ -661,6 +690,12 @@ export function TracksAndTestsSection({
                         <h3 className="text-base font-bold text-[#111827]">
                           {meeting.carBrand} {meeting.carName}
                         </h3>
+                        <RaceClassBadge
+                          raceClass={getCarRaceClass(
+                            meeting.carId,
+                            meeting.sessions[0]?.setupSnapshot.raceClass
+                          )}
+                        />
                         <span className="text-[#9CA3AF]">·</span>
                         <span className="text-sm font-medium text-[#374151]">
                           {meeting.trackName}

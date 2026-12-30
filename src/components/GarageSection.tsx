@@ -12,12 +12,16 @@ import {
 import {
   CHASSIS_FLOATS,
   COMMON_BRANDS,
+  DEFAULT_RACE_CLASS,
   FRONT_WHEELS_CONTACTS,
   POD_FLOATS,
   POD_TYPES,
+  RACE_CLASSES,
+  resolveRaceClass,
   type Car,
   type CarInput,
   type PodType,
+  type RaceClass,
   type TestSession,
   type Track,
 } from '../types';
@@ -35,6 +39,7 @@ import {
 } from '../utils/calculations';
 import { useLanguage } from '../utils/i18n';
 import { generateCarTrackAdvice } from '../utils/setupAdvisor';
+import { RaceClassBadge } from './RaceClassBadge';
 
 interface GarageSectionProps {
   cars: Car[];
@@ -63,6 +68,7 @@ function emptyCarInput(defaultRoller = 25): CarInput {
   return {
     name: '',
     brand: 'Slot.it',
+    raceClass: DEFAULT_RACE_CLASS,
     motorRpm: 21500,
     podType: 'Anglewinder',
     pinionTeeth: 11,
@@ -102,6 +108,7 @@ export function GarageSection({
   const { lang, isEn, tEnum } = useLanguage();
   const [searchQuery, setSearchQuery] = useState('');
   const [podFilter, setPodFilter] = useState<'Alle' | PodType>('Alle');
+  const [classFilter, setClassFilter] = useState<'Alle' | RaceClass>('Alle');
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | undefined>(undefined);
   const [form, setForm] = useState<CarInput>(emptyCarInput(defaultRollerDiameterMm));
@@ -148,14 +155,16 @@ export function GarageSection({
     const q = searchQuery.trim().toLowerCase();
     return cars.filter((c) => {
       if (podFilter !== 'Alle' && c.podType !== podFilter) return false;
+      if (classFilter !== 'Alle' && resolveRaceClass(c.raceClass) !== classFilter) return false;
       if (!q) return true;
       return (
         c.name.toLowerCase().includes(q) ||
         c.brand.toLowerCase().includes(q) ||
-        c.rearTireCompound.toLowerCase().includes(q)
+        c.rearTireCompound.toLowerCase().includes(q) ||
+        resolveRaceClass(c.raceClass).toLowerCase().includes(q)
       );
     });
-  }, [cars, searchQuery, podFilter]);
+  }, [cars, searchQuery, podFilter, classFilter]);
 
   const liveBench = useMemo(
     () =>
@@ -184,6 +193,7 @@ export function GarageSection({
     setForm({
       name: car.name,
       brand: isKnownBrand ? car.brand : 'Overig',
+      raceClass: resolveRaceClass(car.raceClass),
       motorRpm: car.motorRpm,
       podType: car.podType,
       pinionTeeth: car.pinionTeeth,
@@ -312,21 +322,36 @@ export function GarageSection({
             className="w-full h-10 pl-9 pr-3 rounded-lg border border-[#D0D5DD] bg-white text-sm text-[#111827] focus:outline-none focus:ring-2 focus:ring-[#C81E24]/25 focus:border-[#C81E24]"
           />
         </div>
-        <div className="inline-flex items-center gap-1 p-1 bg-[#E5E7EB]/60 rounded-lg self-start">
-          {(['Alle', ...POD_TYPES] as const).map((pod) => (
-            <button
-              key={pod}
-              type="button"
-              onClick={() => setPodFilter(pod)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                podFilter === pod
-                  ? 'bg-white text-[#111827] shadow-sm'
-                  : 'text-[#4B5563] hover:text-[#111827]'
-              }`}
-            >
-              {pod === 'Alle' ? (isEn ? 'All' : 'Alle') : pod}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <select
+            aria-label={isEn ? 'Filter by race class' : 'Filter op raceklasse'}
+            value={classFilter}
+            onChange={(e) => setClassFilter(e.target.value as 'Alle' | RaceClass)}
+            className="h-10 rounded-lg border border-[#D0D5DD] bg-white px-3 text-xs text-[#111827]"
+          >
+            <option value="Alle">{isEn ? 'All classes' : 'Alle klassen'}</option>
+            {RACE_CLASSES.map((rc) => (
+              <option key={rc} value={rc}>
+                {tEnum(rc)}
+              </option>
+            ))}
+          </select>
+          <div className="inline-flex items-center gap-1 p-1 bg-[#E5E7EB]/60 rounded-lg">
+            {(['Alle', ...POD_TYPES] as const).map((pod) => (
+              <button
+                key={pod}
+                type="button"
+                onClick={() => setPodFilter(pod)}
+                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                  podFilter === pod
+                    ? 'bg-white text-[#111827] shadow-sm'
+                    : 'text-[#4B5563] hover:text-[#111827]'
+                }`}
+              >
+                {pod === 'Alle' ? (isEn ? 'All' : 'Alle') : pod}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -394,7 +419,10 @@ export function GarageSection({
                       className="border-b border-[#E4E7EC] last:border-b-0 hover:bg-[#F9FAFB] transition-colors align-top"
                     >
                       <td className="py-3.5 px-5">
-                        <div className="font-semibold text-[#111827]">{car.name}</div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-[#111827]">{car.name}</span>
+                          <RaceClassBadge raceClass={car.raceClass} />
+                        </div>
                         <div className="text-xs text-[#6B7280] mt-0.5">
                           {car.brand} · {formatNum(car.motorRpm, 0)} RPM
                         </div>
@@ -621,7 +649,7 @@ export function GarageSection({
 
             <form onSubmit={handleSubmit} className="p-6 space-y-6">
               {/* Basics */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
                 <div className="sm:col-span-2">
                   <label
                     htmlFor="car-name"
@@ -660,8 +688,30 @@ export function GarageSection({
                     ))}
                   </select>
                 </div>
+                <div>
+                  <label
+                    htmlFor="car-class"
+                    className="block text-xs font-medium text-[#4B5563] mb-1"
+                  >
+                    {isEn ? 'Race class' : 'Raceklasse'}
+                  </label>
+                  <select
+                    id="car-class"
+                    value={resolveRaceClass(form.raceClass)}
+                    onChange={(e) =>
+                      setForm({ ...form, raceClass: e.target.value as RaceClass })
+                    }
+                    className="w-full h-10 rounded-lg border border-[#D0D5DD] px-3 text-sm bg-white"
+                  >
+                    {RACE_CLASSES.map((rc) => (
+                      <option key={rc} value={rc}>
+                        {tEnum(rc)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
                 {form.brand === 'Overig' && (
-                  <div className="sm:col-span-3">
+                  <div className="sm:col-span-4">
                     <label
                       htmlFor="car-brand-custom"
                       className="block text-xs font-medium text-[#4B5563] mb-1"

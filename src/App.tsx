@@ -150,6 +150,7 @@ function SlotLabApp() {
       {
         name: car.name,
         brand: car.brand,
+        raceClass: car.raceClass,
         podType: car.podType,
         rearTireWidthMm: car.rearTireWidthMm,
         rearTireCompound: car.rearTireCompound,
